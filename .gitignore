@@ -19,10 +19,13 @@ dist-ssr/
 *.local
 .vite/
 
-# Customer and stock extracts. Keep these out of git.
+# Other extracts stay out of git. The four supplied reference copies are kept.
 imports/**/*.xlsx
 imports/**/*.xls
 imports/**/*.csv
+!imports/reference/*.xlsx
+!imports/reference/*.xls
+!imports/reference/*.csv
 
 # Editor and OS
 .DS_Store
