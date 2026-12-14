@@ -2,23 +2,21 @@
 
 ## Project overview
 
-Black'N'Round is a tyre-workshop application in three tiers. The browser is React on Vite. The API is FastAPI. PostgreSQL stores the data. The browser calls the relative path `/api/v1`. The database URL stays on the API.
+Black'N'Round is the workshop application for a tyre business. It has three tiers: a React browser on Vite, a FastAPI API, and PostgreSQL.
 
 ## Current implementation status
 
-Dealer Setup is implemented. It stores one monthly expense template: the five default expenses, custom expenses, and whether each onboarding step is pending, skipped, or complete. It does not generate monthly transactions, profit and loss, cash flow, or reminders.
+Dealer Setup is implemented. It stores the monthly expense template and onboarding progress. It does not post transactions or produce profit and loss, cash flow, or reminders.
 
-CRM Enquiries is implemented. The Enquiries tab lists the current month, records a new enquiry, marks a call, and saves a follow-up through `/api/v1/enquiries`. The CRM functional specification is complete.
+CRM Enquiries is implemented through `/api/v1/enquiries`. The CRM functional specification is complete.
 
-Pipeline is pending. `crm_settings`, `pipeline_accounts`, and `pipeline_calls` are migrated. The pipeline API is not implemented. The Pipeline tab is an empty shell.
+The pipeline tables are migrated. The pipeline API and workflow are not.
 
-Simulation is pending. The original HTML has been inspected. Calculations and charts are not implemented. The Simulation page is an empty shell.
+Simulation is not implemented.
 
 ## Reference data and import constraints
 
-Unchanged copies of the original HTML application, the customer workbook, and both stock files are in `imports/reference/`. They are inspection copies, not an import path.
-
-Customers and stock are not loaded into PostgreSQL. A later customer load keeps every source row, including duplicates, and does not merge them. That load must not insert enquiries or pipeline accounts. A later stock load uses one file, the CSV or the XLSX, and imports it once. The application does not invent sales, purchase, expense, or cash history.
+Inspection copies of the original HTML application, the customer workbook, and both stock files are in `imports/reference/`. Sample customers, stock, sales, purchases, and financial history have not been imported. The rules for any later load are in the architecture note.
 
 ## Run locally
 
@@ -61,6 +59,6 @@ That runs the API tests, the TypeScript production build, and the frontend linte
 
 ## Documentation references
 
-- [docs/architecture.md](docs/architecture.md) — tiers, layout, routes, and migration status
+- [docs/architecture.md](docs/architecture.md) — process layout, routes, and migrations
 - [docs/crm-functional-specification.md](docs/crm-functional-specification.md) — completed CRM field rules
 - [docs/reference-analysis.md](docs/reference-analysis.md) — inspection of the HTML application, the customer workbook, and both stock files
