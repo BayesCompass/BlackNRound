@@ -1,0 +1,17 @@
+# Optional local PostgreSQL. This machine can also use an installed PostgreSQL server.
+# The password comes from the root .env file and is never written here.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bnr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+      POSTGRES_DB: ${POSTGRES_DB:-black_n_round}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - black_n_round_postgres:/var/lib/postgresql/data
+
+volumes:
+  black_n_round_postgres:
