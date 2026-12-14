@@ -1,20 +1,26 @@
 # Black'N'Round
 
-Workshop application for a tyre workshop. The browser is React on Vite, the API is FastAPI, and PostgreSQL stores the data. The browser calls the relative path `/api/v1` and does not receive the database URL.
+## Project overview
 
-Dealer Setup is implemented, under Setup in the navigation. It stores one monthly expense template: the five default expenses, any custom expenses, and whether each onboarding step is pending, skipped, or complete. It does not generate monthly transactions, profit and loss, cash flow, or reminders.
+Black'N'Round is a tyre-workshop application in three tiers. The browser is React on Vite. The API is FastAPI. PostgreSQL stores the data. The browser calls the relative path `/api/v1`. The database URL stays on the API.
 
-CRM Enquiries is implemented. The Enquiries tab lists the current month from `/api/v1/enquiries`, records a new enquiry, marks a call, and saves a follow-up. The field rules are in [docs/crm-functional-specification.md](docs/crm-functional-specification.md).
+## Current implementation status
 
-Pipeline is pending. The tables `crm_settings`, `pipeline_accounts`, and `pipeline_calls` are migrated. There is no pipeline API, and the Pipeline tab is an empty shell.
+Dealer Setup is implemented. It stores one monthly expense template: the five default expenses, custom expenses, and whether each onboarding step is pending, skipped, or complete. It does not generate monthly transactions, profit and loss, cash flow, or reminders.
 
-Simulation is pending. The original HTML application has been inspected. The Simulation page does not calculate or chart anything.
+CRM Enquiries is implemented. The Enquiries tab lists the current month, records a new enquiry, marks a call, and saves a follow-up through `/api/v1/enquiries`. The CRM functional specification is complete.
 
-Unchanged copies of that HTML application, the customer workbook, and both stock files are in `imports/reference/`. They are inspection copies. Customers and stock are not loaded into PostgreSQL. A later stock import uses one of the two stock files. Customer rows are kept as customers and are not turned into enquiries. The application does not invent sales, purchase, expense, or cash history.
+Pipeline is pending. `crm_settings`, `pipeline_accounts`, and `pipeline_calls` are migrated. The pipeline API is not implemented. The Pipeline tab is an empty shell.
 
-The folder layout is in [docs/architecture.md](docs/architecture.md).
+Simulation is pending. The original HTML has been inspected. Calculations and charts are not implemented. The Simulation page is an empty shell.
 
-## Run it locally
+## Reference data and import constraints
+
+Unchanged copies of the original HTML application, the customer workbook, and both stock files are in `imports/reference/`. They are inspection copies, not an import path.
+
+Customers and stock are not loaded into PostgreSQL. A later customer load keeps every source row, including duplicates, and does not merge them. That load must not insert enquiries or pipeline accounts. A later stock load uses one file, the CSV or the XLSX, and imports it once. The application does not invent sales, purchase, expense, or cash history.
+
+## Run locally
 
 1. Copy the environment template and set a database password.
 
@@ -45,10 +51,16 @@ The folder layout is in [docs/architecture.md](docs/architecture.md).
 
 Interactive API documentation is served by FastAPI at `/docs` on the API port.
 
-## Checks
+## Tests
 
 ```bash
 make test
 ```
 
 That runs the API tests, the TypeScript production build, and the frontend linter. Apply migrations before the tests. The health test expects a reachable database.
+
+## Documentation references
+
+- [docs/architecture.md](docs/architecture.md) — tiers, layout, routes, and migration status
+- [docs/crm-functional-specification.md](docs/crm-functional-specification.md) — completed CRM field rules
+- [docs/reference-analysis.md](docs/reference-analysis.md) — inspection of the HTML application, the customer workbook, and both stock files

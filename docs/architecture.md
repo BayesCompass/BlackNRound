@@ -1,10 +1,10 @@
 # Architecture
 
-The application has three tiers. The browser is React on Vite. The API is FastAPI. PostgreSQL stores the data.
+## Architecture overview
 
-Dealer Setup and CRM Enquiries are implemented. Pipeline tables are migrated. The pipeline API and workflow are not. Simulation has been inspected in the original HTML and is not implemented. The Pipeline and Simulation routes are empty shells.
+The browser, the API, and PostgreSQL are separate processes. Pages call Axios. Routes stay thin. Business rules live in `backend/app/services`, and queries live in `backend/app/repositories`. The application does not hardcode demonstration rows.
 
-## How the processes fit
+## How the three tiers communicate
 
 ```text
 Browser (Vite, port 4178)
@@ -16,11 +16,9 @@ FastAPI (port 8091)
 PostgreSQL
 ```
 
-The browser never receives the database URL. `VITE_` variables are inlined into the JavaScript bundle, so they must not hold secrets. The default API base path is the relative `/api/v1`.
+The default API base path is the relative `/api/v1`. `VITE_` variables are inlined into the JavaScript bundle, so they must not hold secrets. The database URL stays on the API.
 
-Business rules live in `backend/app/services`. Routes stay thin. Repositories own queries. Pages call the API through Axios. A state-changing request that sends `Sec-Fetch-Site` with a value other than `same-origin` or `none` is refused. The application does not hardcode demonstration rows.
-
-Alembic, under `backend/alembic`, is the only schema path. `database/migrations` is not used for schema changes.
+A state-changing request that sends `Sec-Fetch-Site` with a value other than `same-origin` or `none` is refused.
 
 ## Repository layout
 
@@ -28,48 +26,42 @@ The repository root is the application root. There is no extra `black-n-round/` 
 
 | Path | Purpose |
 | --- | --- |
-| `frontend/src/components` | Shared presentation pieces. Status and empty-state only. |
-| `frontend/src/layouts` | The application shell and primary navigation. |
-| `frontend/src/pages/Setup` | Dealer onboarding: progress, monthly expenses, and review. |
-| `frontend/src/pages/CRM` | Enquiries screen. The Pipeline route is an empty shell. |
-| `frontend/src/pages/Simulation` | Empty shell. |
+| `frontend/src/components` | Shared presentation pieces: status and empty state. |
+| `frontend/src/layouts` | Application shell and primary navigation. |
+| `frontend/src/pages/Setup` | Dealer onboarding pages. |
+| `frontend/src/pages/CRM` | CRM pages. |
+| `frontend/src/pages/Simulation` | Simulation page. |
 | `frontend/src/services` | Axios client and API functions. |
 | `frontend/src/hooks` | React state for those API calls. |
 | `frontend/src/types` | Types for API payloads. |
 | `frontend/src/utils` | Shared helpers, including API error text and money formatting. |
 | `frontend/src/routes` | React Router table. |
-| `backend/app/api/v1` | Versioned HTTP routes: health, dealer setup, and enquiries. |
+| `backend/app/api/v1` | Versioned HTTP routes. |
 | `backend/app/core` | Settings loaded from the environment. |
 | `backend/app/db` | Engine, session, and the declarative base. |
-| `backend/app/models` | SQLAlchemy models for dealer setup and CRM. |
-| `backend/app/schemas` | Pydantic models for requests and responses. |
+| `backend/app/models` | SQLAlchemy models. |
+| `backend/app/schemas` | Pydantic request and response models. |
 | `backend/app/services` | Business rules. |
-| `backend/app/repositories` | Queries for those rules. |
+| `backend/app/repositories` | Queries. |
 | `backend/app/utils` | Shared helpers, including the Asia/Kolkata workshop date. |
-| `backend/alembic` | The only schema migration path. |
-| `database/seed` | Future import runners. No seed data yet. |
-| `database/migrations` | Pointer only. Schema changes go through Alembic. |
-| `imports/reference` | Unchanged inspection copies of the HTML application, the customer workbook, and both stock files. |
-| `imports/customers` | Future home of the customer and vehicle extract. Gitignored. |
-| `imports/inventory` | Future home of one stock extract, CSV or XLSX. Gitignored. |
-| `docs` | This architecture note, the CRM functional specification, and the reference-file inspection. |
+| `backend/alembic` | Alembic revisions. |
+| `database/seed` | Reserved for future import runners. Empty. |
+| `database/migrations` | Not a schema path. See the note in that folder. |
+| `imports/reference` | Inspection copies. |
+| `imports/customers` | Reserved for a future customer import. Gitignored. |
+| `imports/inventory` | Reserved for a future stock import. Gitignored. |
+| `docs` | Project documents. |
 
-Alembic revisions live beside the models because they import them. A second SQL migration folder would drift. `database/` remains the place for seed runners and operational notes.
+## Dealer Setup implementation
 
-Pandas and NumPy are installed for later simulation work. No application module imports them yet.
+Implemented. One workshop has one `dealer_setups` row. Onboarding steps live on `onboarding_steps`. Each step is `pending`, `skipped`, or `completed`. Skip leaves the step on the list. Resume sets it back to `pending`. The setup row is `completed` only when every step is `completed`. A skipped step keeps the setup in progress.
 
-Forms use the same plain Tailwind inputs as Dealer Setup. No component library is installed.
-
-## Dealer setup
-
-Implemented. One workshop has one `dealer_setups` row. Onboarding is a list of steps on `onboarding_steps`. Each step is `pending`, `skipped`, or `completed`. Skip leaves it on the list. Resume sets it back to `pending`. The setup row is `completed` only when every step is `completed`. A skipped step keeps the setup in progress.
-
-This milestone has two steps:
+Two steps are in use:
 
 1. `recurring_expenses` — the dealer enters the monthly amount and can edit the name, due day, and payment method.
 2. `review` — a read-back of the saved template.
 
-More steps can be added as rows later. They do not need a new table.
+Further steps can be added as rows. They do not need a new table.
 
 `recurring_expenses` is the template, not a posted transaction. Seeded defaults:
 
@@ -85,7 +77,7 @@ Amounts start empty. The dealer types them. Currency is INR. Due day is 1–31. 
 
 Default rows cannot be deleted. Required defaults cannot be switched off. Loan EMI can. Custom rows can be added and removed. `code` identifies a default after the name is edited.
 
-API, all under `/api/v1/setup`:
+Routes under `/api/v1/setup`:
 
 - `GET /setup` — progress, steps, and expenses
 - `PATCH /setup/expenses/{id}` — edit one row
@@ -97,47 +89,67 @@ API, all under `/api/v1/setup`:
 
 Completing the expenses step requires an amount on every active row. Skip does not.
 
-`monthly_expense_entries` is not migrated. It is the later table that would hold one generated row per template per month, with snapshots of name, amount, due date, and payment method, plus paid status. Profit and loss would read the month’s amount. Cash flow would read the method and the paid date. A daily reminder would read an unpaid due date. Generation, posting, and reminders are not implemented. The template stores amount, due day, method, and a stable id so that table can be added later.
+## Database migration status
 
-## Migrated tables in use
+Alembic under `backend/alembic` is the only schema path. Revisions import the SQLAlchemy models. `database/migrations` is not a second migration system.
 
-Dealer setup uses `dealer_setups`, `onboarding_steps`, and `recurring_expenses`. The setup API and screens above read and write them.
+`0001_baseline` is the empty starting revision. `8cb97b2651f5` adds dealer setup. `5b47c01cdf29` adds CRM. The head revision includes the business tables below.
 
-Enquiries uses:
+Migrated, with an API and a screen:
 
-- `enquiries` — inbound name, mobile, source, requirement, status, and follow-up date. There is no customer link.
-- `enquiry_calls` — one row per Mark called or follow-up. The API returns calls oldest first.
+| Table | Role |
+| --- | --- |
+| `dealer_setups` | One workshop row. |
+| `onboarding_steps` | Setup progress. |
+| `recurring_expenses` | Monthly expense template. |
+| `enquiries` | Inbound name, mobile, source, requirement, status, and follow-up date. No customer link. |
+| `enquiry_calls` | One row per Mark called or follow-up. The API returns calls oldest first. |
 
-## Migrated tables without an API or screen
+Migrated, with no API and no screen:
 
-- `crm_settings` — one row. The weekly call target is 20, created by the CRM migration.
-- `pipeline_accounts` — outbound prospects.
-- `pipeline_calls` — calls for those accounts.
+| Table | Role |
+| --- | --- |
+| `crm_settings` | One row. Weekly call target 20, inserted by `5b47c01cdf29`. |
+| `pipeline_accounts` | Outbound prospects. |
+| `pipeline_calls` | Calls for those accounts. |
 
-No route writes these tables. The Pipeline tab does not read them.
+Not migrated:
 
-## CRM Enquiries
+- `monthly_expense_entries` — one generated row per expense template per month, for later profit and loss, cash flow, and reminders. The template already stores amount, due day, method, and a stable id for that table.
+- Customer, vehicle, product, and stock tables.
+- Simulation tables.
 
-Implemented, and separate from Pipeline.
+## CRM Enquiries implementation
 
-`GET` and `POST /api/v1/enquiries`, `POST /api/v1/enquiries/{id}/mark-called`, and `POST /api/v1/enquiries/{id}/calls` are registered. Dates use Asia/Kolkata. The Enquiries page lists the current workshop month. It shows three KPI cards, the four source counts, and a snapshot. Called, source, and search filters change the table. The summary stays on the month. The page can record a new enquiry, mark a call, and save a follow-up. A lost enquiry stays in the month list, and a further call is refused.
+Implemented. Enquiries stay separate from Pipeline and from customers.
 
-Field rules, validation text, and the follow-up choices are in `docs/crm-functional-specification.md`.
+Registered routes:
 
-## Pipeline
+- `GET /api/v1/enquiries`
+- `POST /api/v1/enquiries`
+- `POST /api/v1/enquiries/{id}/mark-called`
+- `POST /api/v1/enquiries/{id}/calls`
 
-Pending. The three tables above are migrated. The pipeline API, the board, and weekly-target editing are not implemented. The Pipeline route remains the empty shell.
+Dates use Asia/Kolkata. The Enquiries page lists the current workshop month. It shows three KPI cards, the four source counts, and a snapshot. Called, source, and search filters change the table. The summary stays on the month. The page records a new enquiry, marks a call, and saves a follow-up. A lost enquiry stays in the month list, and a further call is refused.
 
-## Simulation
+The completed field rules, validation text, and follow-up choices are in `docs/crm-functional-specification.md`.
 
-Pending. The original HTML application has been inspected, and that inspection is in `docs/reference-analysis.md`. No simulation calculations or charts are implemented. Pandas and NumPy are installed for that later work and are unused. A chart page with no calculation behind it is not the target.
+## CRM Pipeline pending work
 
-## Data that is not loaded
+`crm_settings`, `pipeline_accounts`, and `pipeline_calls` are already migrated. No pipeline routes are registered. The Pipeline page is an empty shell. The board and weekly-target editing are not implemented.
 
-There is no customer, vehicle, product, or stock table.
+## Simulation pending work
 
-`imports/reference/` holds the inspection copies. It is not an import path. A later customer load keeps every source row, including duplicates, and does not merge them. That load must not insert enquiries or pipeline accounts. A later stock load uses one file, the CSV or the XLSX, and imports it once. Simulation must not be backed by invented sales, purchase, expense, or cash rows. The sample files are not that ledger.
+The original HTML application has been inspected. That inspection is in `docs/reference-analysis.md`. Calculations and charts are not implemented, and the Simulation page is an empty shell. Pandas and NumPy are installed for this later work. No application module imports them. A chart page with no calculation behind it is not the target.
 
-## Visual identity
+## Reference data and import constraints
 
-The application shell is still the provisional near-black navigation, warm paper background, and brass ring mark. CRM pages use the HTML surface and pill colours locally. The full shell restyle is not done.
+`imports/reference/` holds unchanged copies of the HTML application, the customer workbook, and both stock files. It is not an import path. `imports/customers` and `imports/inventory` are the reserved, gitignored locations for a later load.
+
+A customer load keeps every source row, including duplicates, and does not merge them. It must not insert enquiries or pipeline accounts. A stock load uses one file, the CSV or the XLSX, and imports it once. Simulation must not be backed by invented sales, purchase, expense, or cash rows. The sample files are not that ledger.
+
+## Visual identity and remaining work
+
+The application shell is still the provisional near-black navigation, warm paper background, and brass ring mark. CRM pages use the HTML surface and pill colours locally. Forms use the same plain Tailwind inputs as Dealer Setup. No component library is installed. The full shell restyle is not done.
+
+Monthly expense generation, posting, and reminders are not implemented. Pipeline and Simulation remain the pending work described above.
