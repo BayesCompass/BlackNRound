@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { addFollowUp, createEnquiry } from "../../services/crm"
 import type { Enquiry, EnquirySource, FollowUpChoice, FollowUpOutcome, LostReason } from "../../types/crm"
 import { errorMessage } from "../../utils/errors"
@@ -21,6 +21,19 @@ function digitsOnly(value: string) {
   return value.replace(/\D/g, "")
 }
 
+const focusableSelector = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(",")
+
+function focusableIn(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLElement>(focusableSelector)].filter((element) => element.tabIndex >= 0)
+}
+
 function Dialog({
   title,
   eyebrow,
@@ -33,20 +46,70 @@ function Dialog({
   children: ReactNode
 }) {
   const titleId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  const openerRef = useRef<HTMLElement | null>(
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  )
 
   useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    const panel = panelRef.current
+    const opener = openerRef.current
+    if (panel && !panel.contains(document.activeElement)) {
+      focusableIn(panel)[0]?.focus()
+    }
+
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        onClose()
+        event.preventDefault()
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== "Tab" || !panel) {
+        return
+      }
+      const items = focusableIn(panel)
+      if (items.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      const inside = active instanceof Node && panel.contains(active)
+      if (event.shiftKey) {
+        if (!inside || active === first) {
+          event.preventDefault()
+          last.focus()
+        }
+      } else if (!inside || active === last) {
+        event.preventDefault()
+        first.focus()
       }
     }
+
     document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
-  }, [onClose])
+    return () => {
+      document.removeEventListener("keydown", onKey)
+      window.setTimeout(() => {
+        if (panel?.isConnected) {
+          return
+        }
+        if (opener?.isConnected) {
+          opener.focus()
+        }
+      }, 0)
+    }
+  }, [])
 
   return (
     <div className="fixed inset-0 z-20 grid place-items-end bg-black/40 p-4 sm:place-items-center" onMouseDown={onClose}>
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -155,7 +218,11 @@ export function NewEnquiryDialog({ onClose, onSaved }: { onClose: () => void; on
             onChange={(event) => setRequirement(event.target.value)}
           />
         </Field>
-        {error ? <p className="text-sm text-[#d9365a]">{error}</p> : null}
+        {error ? (
+          <p className="text-sm text-[#d9365a]" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div>
           <button type="submit" className={primaryClass} disabled={saving}>
             {saving ? "Saving…" : "Save enquiry"}
@@ -276,7 +343,11 @@ export function FollowUpDialog({
             onChange={(event) => setNote(event.target.value)}
           />
         </Field>
-        {error ? <p className="text-sm text-[#d9365a]">{error}</p> : null}
+        {error ? (
+          <p className="text-sm text-[#d9365a]" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div>
           <button type="submit" className={primaryClass} disabled={saving}>
             {saving ? "Saving…" : "Save"}

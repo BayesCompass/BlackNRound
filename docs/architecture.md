@@ -1,8 +1,8 @@
 # Architecture
 
-Stage 1 is the foundation: processes, configuration, a database connection, and navigation. Dealer setup is the first stored module. CRM and Simulation are still shells.
+The application is three tiers: a React frontend, a FastAPI backend, and PostgreSQL. Dealer Setup and CRM Enquiries are implemented. Pipeline and Simulation are still pending. The Pipeline tab and the Simulation page are empty shells. They do not record calls or run calculations.
 
-The original HTML application and the customer and stock extracts were not in the workspace when this document was written. Column-level tables, enquiry statuses, pipeline stages, and simulation formulas are deliberately not specified here. Those wait until the files can be read.
+Reference copies of the original HTML application, the customer workbook, and both stock files are in `imports/reference/`. They are inspection copies. Customers and stock are not imported. Enquiry field rules live in `docs/crm-functional-specification.md`. Simulation formulas are not implemented.
 
 ## How the processes fit
 
@@ -18,7 +18,7 @@ PostgreSQL
 
 The browser never receives the database URL. `VITE_` variables are inlined into the JavaScript bundle, so they must not hold secrets. The default API base path is the relative `/api/v1`.
 
-Business rules will live in `backend/app/services`. Routes stay thin. Repositories own queries. Pages call the API through Axios. The foundation does not hardcode demonstration rows.
+Business rules live in `backend/app/services`. Routes stay thin. Repositories own queries. Pages call the API through Axios. The application does not hardcode demonstration rows.
 
 ## Repository layout
 
@@ -29,21 +29,21 @@ The repository root is the application root. There is no extra `black-n-round/` 
 | `frontend/src/components` | Shared presentation pieces. Status and empty-state only, for now. |
 | `frontend/src/layouts` | The application shell and primary navigation. |
 | `frontend/src/pages/Setup` | Dealer onboarding: progress, monthly expenses, and review. |
-| `frontend/src/pages/CRM` | Inbound Enquiries and outbound Pipeline. Empty until those workflows are specified. |
-| `frontend/src/pages/Simulation` | Simulation shell. No charts until the original calculations are read. |
+| `frontend/src/pages/CRM` | Enquiries screen, backed by `/api/v1/enquiries`. Pipeline is still an empty shell. |
+| `frontend/src/pages/Simulation` | Empty shell. No calculations or charts. |
 | `frontend/src/services` | Axios client and API functions. |
 | `frontend/src/hooks` | React state for those API calls. |
 | `frontend/src/types` | Types for API payloads. |
-| `frontend/src/utils` | Reserved for shared formatting helpers. |
+| `frontend/src/utils` | Shared helpers, including API error text and money formatting. |
 | `frontend/src/routes` | React Router table. |
-| `backend/app/api/v1` | Versioned HTTP routes. Health and dealer setup. |
+| `backend/app/api/v1` | Versioned HTTP routes. Health, dealer setup, and enquiries. Pipeline routes are not registered. |
 | `backend/app/core` | Settings loaded from the environment. |
 | `backend/app/db` | Engine, session, and the declarative base. |
-| `backend/app/models` | SQLAlchemy models. Empty until the first real table. |
+| `backend/app/models` | SQLAlchemy models for dealer setup and CRM. |
 | `backend/app/schemas` | Pydantic models for requests and responses. |
 | `backend/app/services` | Business logic, added with each feature. |
 | `backend/app/repositories` | Query functions, added with the models they read. |
-| `backend/app/utils` | Shared helpers. |
+| `backend/app/utils` | Shared helpers, including the Asia/Kolkata workshop date. |
 | `backend/alembic` | The only schema migration path. |
 | `database/seed` | Future import runners. No seed data yet. |
 | `database/migrations` | Not used for schema changes. See the note in that folder. |
@@ -55,7 +55,7 @@ Alembic revisions live beside the models because they import them. A second SQL 
 
 Pandas and NumPy are installed for later simulation work. No application module imports them yet.
 
-Shared form controls are not installed. The first CRM screen that needs inputs should introduce one component set then, after the original HTML has been seen, so the visual baseline is not invented twice.
+Forms use the same plain Tailwind inputs as Dealer Setup. No component library is installed.
 
 ## Dealer setup
 
@@ -99,44 +99,31 @@ These tables are not built yet. They are the reason the template stores amount, 
 - `monthly_expense_entries` — one generated row per template per month, with snapshots of name, amount, due date, and payment method, plus paid status. Profit and loss reads the month’s amount. Cash flow reads the method and the paid date. A daily reminder reads an unpaid due date.
 - Generation, posting, and reminders stay out of this milestone.
 
-## Draft data model
+## Stored tables
 
-CRM, inventory, and simulation tables are not migrated. The sketch below is still a sketch.
+Dealer setup and CRM tables are migrated. There is no customer, vehicle, product, or stock table. There is no simulation table.
 
-Master data, used for lookup:
+Enquiries, implemented:
 
-- `customers` — one row per source customer record, including duplicates. Duplicates are not merged.
-- `vehicles` — belong to a customer when the extract says so. Original vehicle values are kept.
-- `products` and `stock_locations` — shop and godown stock, imported once from a single source file.
-- Stock quantity is a balance of product at a location, not a copy of the product row.
+- `enquiries` — inbound name, mobile, source, requirement, status, and follow-up date. No customer link.
+- `enquiry_calls` — one row per mark-called or follow-up, oldest first in the API.
 
-CRM, two workflows that do not share a table:
+Pipeline, tables only:
 
-- `enquiries` — inbound. A nullable link to `customers`. An enquiry can exist before a customer match.
-- `enquiry_activities` — follow-ups and history for one enquiry.
-- `pipeline_accounts` — outbound prospects, including fleet or business details.
-- `opportunities` — belong to a pipeline account and carry a stage.
-- `pipeline_activities` — calls and follow-ups for an account or an opportunity.
+- `crm_settings` — one row, weekly call target 20, created by the CRM migration. The screen that edits it is not built.
+- `pipeline_accounts` and `pipeline_calls` — migrated for a later task. No pipeline API and no pipeline screen write to them.
 
-Loading customers must not insert enquiries or pipeline accounts.
+Loading the reference customer or stock files must not insert enquiries or pipeline accounts. Simulation must not be backed by invented sales, purchase, expense, or cash rows.
 
-Simulation is a third module. Its stored inputs and outputs are unknown until the HTML is read. It must not be backed by invented sales, purchase, expense, or cash rows. The sample files are not that ledger.
+## CRM Enquiries
 
-Likely keys once the columns are known: primary keys on every table, foreign keys for the links above, and indexes on enquiry status, pipeline stage, customer name or phone used for lookup, and follow-up dates. Exact columns wait for the extracts.
+`GET` and `POST /api/v1/enquiries`, `POST /api/v1/enquiries/{id}/mark-called`, and `POST /api/v1/enquiries/{id}/calls` are implemented. Dates use Asia/Kolkata. The Enquiries page lists the current month, with KPI cards, source counts, filters, search, a new-enquiry dialog, Mark called, and a follow-up dialog.
 
-## CRM scope for the next specification
-
-Confirmed from the project brief, not from the HTML:
-
-- Enquiries: incoming work, source, status, follow-ups, history, optional customer link.
-- Pipeline: prospective accounts, opportunities, stages, fleet details, calls, conversion progress.
-- The two areas stay independent in data and in code.
-
-Not in scope until the HTML is read: field lists, status names, required fields, and any screen that the brief did not name.
+Pipeline stays a separate workflow. Its API, board, and weekly-target editor are not implemented.
 
 ## Simulation scope
 
-Not identified. The HTML has to be read before a roadmap exists. The module must keep the original calculations. A chart page with no calculation behind it is not the target.
+Simulation is pending. The reference HTML has been inspected. No simulation calculations or charts are implemented. A chart page with no calculation behind it is not the target.
 
 ## Foundation order
 
@@ -151,8 +138,8 @@ Not identified. The HTML has to be read before a roadmap exists. The module must
 
 ## Visual identity
 
-Colours in the shell are provisional: near-black navigation, warm paper background, a brass ring mark. They will be replaced or confirmed when the original HTML can be inspected. Do not treat them as the finished brand.
+The application shell is still the provisional near-black navigation, warm paper background, and brass ring mark. CRM pages use the HTML surface and pill colours locally. That shell is not the finished brand, and the full restyle is not done.
 
-## What the next conversation should do
+## What is still pending
 
-The CRM functional specification waits until the original HTML application and the customer and stock extracts have been read. Do not implement CRM in that step. Simulation stays untouched until CRM is finished and tested.
+Pipeline API, pipeline board, and weekly-target editing come after Enquiries is accepted. Simulation stays untouched until that CRM work is finished and tested. Neither one is complete.

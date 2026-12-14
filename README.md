@@ -2,7 +2,7 @@
 
 Workshop application rebuilt as a React frontend and a FastAPI backend, with PostgreSQL as the database.
 
-This repository is the project foundation, dealer setup, and the Enquiries screen. Pipeline and Simulation are still navigation shells. They do not store or calculate anything yet.
+This repository is the three-tier workshop app: a React frontend, a FastAPI backend, and PostgreSQL. Dealer Setup and the Enquiries screen are implemented. Pipeline and Simulation are still pending. Their navigation entries open empty shells and do not store or calculate anything yet.
 
 Dealer setup is under Setup in the navigation. It stores a monthly expense template in PostgreSQL: the five default expenses, any custom expenses, and whether each onboarding step is pending, skipped, or complete. It does not generate monthly transactions, profit and loss, cash flow, or reminders.
 
@@ -45,15 +45,19 @@ make test
 
 That runs the API tests, the TypeScript production build, and the frontend linter. Apply migrations before the tests. The health test expects a reachable database.
 
+## What is in place
+
+- Dealer Setup stores the monthly expense template through `/api/v1/setup`.
+- Enquiries stores inbound calls through `/api/v1/enquiries`. The CRM Enquiries tab lists this month, records a new enquiry, marks a call, and saves a follow-up.
+- The CRM field rules are in [docs/crm-functional-specification.md](docs/crm-functional-specification.md). The layout is in [docs/architecture.md](docs/architecture.md).
+
 ## What is intentionally absent
 
-- Enquiry and pipeline records, forms, and APIs
+- Pipeline screen, pipeline API, and weekly-target editing. The pipeline tables exist for a later task. The Pipeline tab is still an empty shell.
 - Simulation calculations and charts
-- Imported customers, vehicles, or stock
+- Imported customers, vehicles, or stock. Copies of the reference files are kept for inspection and are not loaded into PostgreSQL.
 - Invented sales, purchase, expense, or cash history
 
-The folder layout and the draft data model are described in [docs/architecture.md](docs/architecture.md).
+## Reference copies
 
-## Source files still required
-
-The original HTML application and the customer and stock extracts were not available when this foundation was created. Place them in `imports/` when you have them (they are gitignored) and do not start the CRM specification until they have been inspected.
+Unchanged copies of the original HTML application, the customer workbook, and both stock files are in `imports/reference/`. They are not a second import path. Stock is still imported once, later, from one of the two stock files. Customer rows are not turned into enquiries.
