@@ -1,6 +1,6 @@
 # Architecture
 
-Stage 1 is the foundation: processes, configuration, a database connection, and navigation. It does not implement CRM or Simulation.
+Stage 1 is the foundation: processes, configuration, a database connection, and navigation. Dealer setup is the first stored module. CRM and Simulation are still shells.
 
 The original HTML application and the customer and stock extracts were not in the workspace when this document was written. Column-level tables, enquiry statuses, pipeline stages, and simulation formulas are deliberately not specified here. Those wait until the files can be read.
 
@@ -28,6 +28,7 @@ The repository root is the application root. There is no extra `black-n-round/` 
 | --- | --- |
 | `frontend/src/components` | Shared presentation pieces. Status and empty-state only, for now. |
 | `frontend/src/layouts` | The application shell and primary navigation. |
+| `frontend/src/pages/Setup` | Dealer onboarding: progress, monthly expenses, and review. |
 | `frontend/src/pages/CRM` | Inbound Enquiries and outbound Pipeline. Empty until those workflows are specified. |
 | `frontend/src/pages/Simulation` | Simulation shell. No charts until the original calculations are read. |
 | `frontend/src/services` | Axios client and API functions. |
@@ -35,7 +36,7 @@ The repository root is the application root. There is no extra `black-n-round/` 
 | `frontend/src/types` | Types for API payloads. |
 | `frontend/src/utils` | Reserved for shared formatting helpers. |
 | `frontend/src/routes` | React Router table. |
-| `backend/app/api/v1` | Versioned HTTP routes. Only health exists. |
+| `backend/app/api/v1` | Versioned HTTP routes. Health and dealer setup. |
 | `backend/app/core` | Settings loaded from the environment. |
 | `backend/app/db` | Engine, session, and the declarative base. |
 | `backend/app/models` | SQLAlchemy models. Empty until the first real table. |
@@ -56,9 +57,51 @@ Pandas and NumPy are installed for later simulation work. No application module 
 
 Shared form controls are not installed. The first CRM screen that needs inputs should introduce one component set then, after the original HTML has been seen, so the visual baseline is not invented twice.
 
+## Dealer setup
+
+One workshop has one `dealer_setups` row. Onboarding is a list of steps on `onboarding_steps`. Each step is `pending`, `skipped`, or `completed`. Skip leaves it on the list. Resume sets it back to `pending`. The setup row is `completed` only when every step is `completed`. A skipped step keeps the setup in progress.
+
+This milestone has two steps:
+
+1. `recurring_expenses` — the dealer enters the monthly amount and can edit the name, due day, and payment method.
+2. `review` — a read-back of the saved template.
+
+More steps can be added as rows later. They do not need a new table.
+
+`recurring_expenses` is the template, not a posted transaction. Seeded defaults:
+
+| Code | Name | Due day | Method | Optional |
+| --- | --- | --- | --- | --- |
+| rent | Rent | 5 | bank | no |
+| salaries | Salaries | 1 | bank | no |
+| electricity | Electricity | 10 | bank | no |
+| internet_phone | Internet and phone | 15 | upi | no |
+| loan_emi | Loan EMI | 7 | bank | yes |
+
+Amounts start empty. The dealer types them. Currency is INR. Due day is 1–31. A later reminder uses the last day of a shorter month. Payment methods are `bank`, `upi`, `cash`, and `other`. The defaults use bank and UPI. Cash and other exist so a custom expense is not forced into those two.
+
+Default rows cannot be deleted. Required defaults cannot be switched off. Loan EMI can. Custom rows can be added and removed. `code` identifies a default after the name is edited.
+
+API, all under `/api/v1/setup`:
+
+- `GET /setup` — progress, steps, and expenses
+- `PATCH /setup/expenses/{id}` — edit one row
+- `POST /setup/expenses` — add a custom row
+- `DELETE /setup/expenses/{id}` — remove a custom row
+- `POST /setup/steps/{step_key}/skip`
+- `POST /setup/steps/{step_key}/resume`
+- `POST /setup/steps/{step_key}/complete`
+
+Completing the expenses step requires an amount on every active row. Skip does not.
+
+These tables are not built yet. They are the reason the template stores amount, due day, method, and a stable id:
+
+- `monthly_expense_entries` — one generated row per template per month, with snapshots of name, amount, due date, and payment method, plus paid status. Profit and loss reads the month’s amount. Cash flow reads the method and the paid date. A daily reminder reads an unpaid due date.
+- Generation, posting, and reminders stay out of this milestone.
+
 ## Draft data model
 
-This is a relationship sketch, not a schema. No business tables are migrated.
+CRM, inventory, and simulation tables are not migrated. The sketch below is still a sketch.
 
 Master data, used for lookup:
 
@@ -112,4 +155,4 @@ Colours in the shell are provisional: near-black navigation, warm paper backgrou
 
 ## What the next conversation should do
 
-Write the CRM functional specification and the sequence of small implementation prompts. Do not implement CRM in that step. Simulation stays untouched until CRM is finished and tested.
+The CRM functional specification waits until the original HTML application and the customer and stock extracts have been read. Do not implement CRM in that step. Simulation stays untouched until CRM is finished and tested.

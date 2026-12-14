@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from "react-router"
 
 const links = [
   { to: "/", label: "Overview", match: (path: string) => path === "/" },
+  { to: "/setup", label: "Setup", match: (path: string) => path.startsWith("/setup") },
   { to: "/crm/enquiries", label: "CRM", match: (path: string) => path.startsWith("/crm") },
   {
     to: "/simulation",

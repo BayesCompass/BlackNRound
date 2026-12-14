@@ -1,5 +1,5 @@
-"""SQLAlchemy models.
+"""SQLAlchemy models registered for Alembic autogenerate."""
 
-Import each model module here when it is added so Alembic autogenerate can see the tables.
-No business tables exist in the foundation milestone.
-"""
+from app.models.setup import DealerSetup, OnboardingStep, RecurringExpense
+
+__all__ = ["DealerSetup", "OnboardingStep", "RecurringExpense"]

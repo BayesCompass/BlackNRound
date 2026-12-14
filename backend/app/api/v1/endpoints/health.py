@@ -19,6 +19,7 @@ def read_health(db: Session = Depends(get_db)) -> HealthResponse | JSONResponse:
         db.execute(text("SELECT 1"))
     except SQLAlchemyError:
         logger.error("Database health check failed")
+        db.rollback()
         body = HealthResponse(
             status="degraded",
             service="black-n-round-api",

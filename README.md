@@ -2,7 +2,9 @@
 
 Workshop application rebuilt as a React frontend and a FastAPI backend, with PostgreSQL as the database.
 
-This repository is the project foundation. CRM and Simulation are navigation shells only. They do not store or calculate anything yet.
+This repository is the project foundation plus dealer setup. CRM and Simulation are navigation shells only. They do not store or calculate anything yet.
+
+Dealer setup is under Setup in the navigation. It stores a monthly expense template in PostgreSQL: the five default expenses, any custom expenses, and whether each onboarding step is pending, skipped, or complete. It does not generate monthly transactions, profit and loss, cash flow, or reminders.
 
 ## Run it locally
 

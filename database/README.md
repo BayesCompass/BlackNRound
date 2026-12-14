@@ -14,7 +14,7 @@ Apply the current revision from the repository root:
 make migrate
 ```
 
-The foundation revision `0001_baseline` creates no business tables. It only proves the migration chain is in place. Customer, vehicle, enquiry, pipeline, and stock tables wait until the source files have been inspected.
+`0001_baseline` creates no tables. The dealer setup revision adds one workshop row, onboarding steps, and the recurring expense template. Customer, vehicle, enquiry, pipeline, and stock tables wait until the source files have been inspected.
 
 ## Seed data
 
