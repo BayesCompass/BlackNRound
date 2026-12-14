@@ -3,8 +3,16 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models.crm import ENQUIRY_SOURCES, LOST_REASONS, Enquiry, EnquiryCall
-from app.repositories.crm import EnquiryRepository
+from app.models.crm import (
+    BUSINESS_TYPES,
+    ENQUIRY_SOURCES,
+    LOST_REASONS,
+    PIPELINE_STAGES,
+    Enquiry,
+    EnquiryCall,
+    PipelineAccount,
+)
+from app.repositories.crm import EnquiryRepository, PipelineRepository
 from app.schemas.crm import (
     EnquiryCallCreate,
     EnquiryCallRead,
@@ -13,7 +21,16 @@ from app.schemas.crm import (
     EnquiryRead,
     EnquirySummary,
     PeriodCount,
+    PipelineAccountCreate,
+    PipelineAccountRead,
+    PipelineAccountUpdate,
+    PipelineCallRead,
+    PipelineList,
+    PipelineSettingsRead,
+    PipelineSettingsUpdate,
+    PipelineSummary,
     SourceCount,
+    WeekWindow,
 )
 from app.utils.dates import workshop_today
 
@@ -268,6 +285,238 @@ def _summary(period_rows: list[Enquiry], week_rows: list[Enquiry]) -> EnquirySum
         last_seven_days=_period_count(week_rows),
         by_source=by_source,
         top_source=top_source,
+    )
+
+
+OPEN_STAGES = ("lead", "contacted", "quote")
+SETTINGS_MISSING = "CRM settings are not in the database. Apply migrations and try again."
+
+
+class PipelineService:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self.repo = PipelineRepository(db)
+
+    def list_accounts(self, q: str | None) -> PipelineList:
+        settings = self._settings()
+        search = (q or "").strip() or None
+        accounts = self.repo.list_accounts()
+        items = self.repo.list_accounts(search) if search else accounts
+        return PipelineList(
+            weekly_call_target=settings.weekly_call_target,
+            summary=_pipeline_summary(accounts, settings.weekly_call_target, workshop_today()),
+            items=[_account_read(account) for account in items],
+        )
+
+    def create_account(self, payload: PipelineAccountCreate) -> PipelineAccountRead:
+        account = PipelineAccount(
+            business_name=_clean_business_name(payload.business_name),
+            business_type=_required_code(payload.business_type, BUSINESS_TYPES),
+            contact_name=_clean_text(payload.contact_name, 120),
+            mobile=_clean_optional_mobile(payload.mobile),
+            vehicle_count=_clean_count(payload.vehicle_count, 100_000, "Enter a vehicle count from 0 to 100000."),
+            tyres_per_year=_clean_count(payload.tyres_per_year, 1_000_000, "Enter tyres a year from 0 to 1000000."),
+            current_supplier=_clean_supplier(payload.current_supplier),
+            stage="lead",
+            next_follow_up=workshop_today(),
+            updated_at=datetime.now(UTC),
+        )
+        self.db.add(account)
+        self.db.flush()
+        return self._present(account.id)
+
+    def update_account(self, account_id: int, payload: PipelineAccountUpdate) -> PipelineAccountRead:
+        account = self._require(account_id)
+        sent = payload.model_dump(exclude_unset=True)
+        updates: dict[str, object] = {}
+        if "business_name" in sent:
+            updates["business_name"] = _clean_business_name(sent["business_name"])
+        if "business_type" in sent:
+            updates["business_type"] = _required_code(sent["business_type"], BUSINESS_TYPES)
+        if "contact_name" in sent:
+            updates["contact_name"] = _clean_text(sent["contact_name"], 120)
+        if "mobile" in sent:
+            updates["mobile"] = _clean_optional_mobile(sent["mobile"])
+        if "vehicle_count" in sent:
+            updates["vehicle_count"] = _clean_count(
+                sent["vehicle_count"],
+                100_000,
+                "Enter a vehicle count from 0 to 100000.",
+            )
+        if "tyres_per_year" in sent:
+            updates["tyres_per_year"] = _clean_count(
+                sent["tyres_per_year"],
+                1_000_000,
+                "Enter tyres a year from 0 to 1000000.",
+            )
+        if "current_supplier" in sent:
+            updates["current_supplier"] = _clean_supplier(sent["current_supplier"])
+        new_stage = _required_code(sent["stage"], PIPELINE_STAGES) if "stage" in sent else None
+        changed = False
+        for key, value in updates.items():
+            if getattr(account, key) != value:
+                setattr(account, key, value)
+                changed = True
+        if new_stage == "lost":
+            if account.stage != "lost":
+                account.stage = "lost"
+                changed = True
+            if account.next_follow_up is not None:
+                account.next_follow_up = None
+                changed = True
+        elif new_stage is not None and new_stage != account.stage:
+            previous = account.stage
+            account.stage = new_stage
+            changed = True
+            if previous == "lost" and account.next_follow_up is None:
+                account.next_follow_up = workshop_today() + timedelta(days=7)
+        if changed:
+            account.updated_at = datetime.now(UTC)
+        self.db.flush()
+        return self._present(account.id)
+
+    def update_target(self, payload: PipelineSettingsUpdate) -> PipelineSettingsRead:
+        settings = self._settings()
+        sent = payload.model_dump(exclude_unset=True)
+        target = sent.get("weekly_call_target")
+        if not isinstance(target, int) or isinstance(target, bool) or target < 1:
+            raise CrmError(422, "Weekly call target must be at least 1.")
+        if settings.weekly_call_target != target:
+            settings.weekly_call_target = target
+            settings.updated_at = datetime.now(UTC)
+            self.db.flush()
+        return PipelineSettingsRead(weekly_call_target=settings.weekly_call_target)
+
+    def _settings(self):
+        settings = self.repo.get_settings()
+        if settings is None:
+            raise CrmError(503, SETTINGS_MISSING)
+        return settings
+
+    def _require(self, account_id: int) -> PipelineAccount:
+        account = self.repo.get(account_id)
+        if account is None:
+            raise CrmError(404, "That business is not in the pipeline.")
+        return account
+
+    def _present(self, account_id: int) -> PipelineAccountRead:
+        self.db.expire_all()
+        return _account_read(self._require(account_id))
+
+
+def _clean_business_name(value: object) -> str:
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not cleaned or len(cleaned) > 160:
+        raise CrmError(422, "Enter the business name.")
+    return cleaned
+
+
+def _clean_optional_mobile(value: object) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    digits = "".join(character for character in value if character.isdigit())
+    if len(digits) != 10 or digits[0] not in "6789":
+        raise CrmError(422, "Enter a 10-digit mobile number, or leave the phone blank.")
+    return digits
+
+
+def _clean_count(value: object, maximum: int, message: str) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > maximum:
+        raise CrmError(422, message)
+    return value
+
+
+def _clean_supplier(value: object) -> str:
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not cleaned:
+        return "Not known"
+    if len(cleaned) > 160:
+        raise CrmError(422, "Choose a valid value.")
+    return cleaned
+
+
+def _pipeline_summary(accounts: list[PipelineAccount], target: int, today: date) -> PipelineSummary:
+    due_today = 0
+    overdue = 0
+    open_tyres = 0
+    open_count = 0
+    won_count = 0
+    stuck_counts = {stage: 0 for stage in OPEN_STAGES}
+    largest_id = None
+    largest_tyres = -1
+    for account in accounts:
+        if account.stage != "lost" and account.next_follow_up == today:
+            due_today += 1
+        if account.stage != "lost" and account.next_follow_up is not None and account.next_follow_up < today:
+            overdue += 1
+        if account.stage == "won":
+            won_count += 1
+            continue
+        if account.stage not in OPEN_STAGES:
+            continue
+        open_tyres += account.tyres_per_year
+        open_count += 1
+        if account.next_follow_up is not None and account.next_follow_up < today:
+            stuck_counts[account.stage] += 1
+        if account.tyres_per_year > largest_tyres or (
+            account.tyres_per_year == largest_tyres and (largest_id is None or account.id < largest_id)
+        ):
+            largest_tyres = account.tyres_per_year
+            largest_id = account.id
+    stuck_stage = None
+    stuck_count = 0
+    for stage in OPEN_STAGES:
+        if stuck_counts[stage] > stuck_count:
+            stuck_stage = stage
+            stuck_count = stuck_counts[stage]
+    calls_this_week = 0
+    return PipelineSummary(
+        calls_this_week=calls_this_week,
+        calls_last_week=0,
+        target_met=calls_this_week >= target,
+        shortfall=max(target - calls_this_week, 0),
+        due_today=due_today,
+        overdue=overdue,
+        open_tyres_per_year=open_tyres,
+        open_account_count=open_count,
+        won_account_count=won_count,
+        stuck_stage=stuck_stage,
+        stuck_count=stuck_count,
+        largest_open_account_id=largest_id,
+        weeks=_week_windows(today),
+    )
+
+
+def _week_windows(today: date) -> list[WeekWindow]:
+    windows = []
+    for index in range(8):
+        end = today - timedelta(days=(7 - index) * 7)
+        start = end - timedelta(days=6)
+        windows.append(WeekWindow(start=start, end=end, calls=0))
+    return windows
+
+
+def _account_read(account: PipelineAccount) -> PipelineAccountRead:
+    calls = sorted(account.calls, key=lambda call: (call.call_date, call.id))
+    call_reads = [
+        PipelineCallRead(id=call.id, call_date=call.call_date, outcome=call.outcome, note=call.note) for call in calls
+    ]
+    return PipelineAccountRead(
+        id=account.id,
+        business_name=account.business_name,
+        business_type=account.business_type,
+        contact_name=account.contact_name,
+        mobile=account.mobile,
+        vehicle_count=account.vehicle_count,
+        tyres_per_year=account.tyres_per_year,
+        current_supplier=account.current_supplier,
+        stage=account.stage,
+        next_follow_up=account.next_follow_up,
+        call_count=len(call_reads),
+        last_call=call_reads[-1] if call_reads else None,
+        calls=call_reads,
     )
 
 

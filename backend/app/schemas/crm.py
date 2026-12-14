@@ -72,3 +72,83 @@ class EnquiryList(BaseModel):
     summary: EnquirySummary
     items: list[EnquiryRead]
 
+
+class PipelineCallRead(BaseModel):
+    id: int
+    call_date: date
+    outcome: str
+    note: str | None
+
+
+class PipelineAccountRead(BaseModel):
+    id: int
+    business_name: str
+    business_type: str
+    contact_name: str | None
+    mobile: str | None
+    vehicle_count: int
+    tyres_per_year: int
+    current_supplier: str
+    stage: str
+    next_follow_up: date | None
+    call_count: int
+    last_call: PipelineCallRead | None
+    calls: list[PipelineCallRead]
+
+
+class PipelineAccountCreate(BaseModel):
+    business_name: str | None = None
+    business_type: str | None = None
+    contact_name: str | None = None
+    mobile: str | None = None
+    vehicle_count: int | None = None
+    tyres_per_year: int | None = None
+    current_supplier: str | None = None
+
+
+class PipelineAccountUpdate(BaseModel):
+    business_name: str | None = None
+    business_type: str | None = None
+    contact_name: str | None = None
+    mobile: str | None = None
+    vehicle_count: int | None = None
+    tyres_per_year: int | None = None
+    current_supplier: str | None = None
+    stage: str | None = None
+
+
+class WeekWindow(BaseModel):
+    start: date
+    end: date
+    calls: int
+
+
+class PipelineSummary(BaseModel):
+    calls_this_week: int
+    calls_last_week: int
+    target_met: bool
+    shortfall: int
+    due_today: int
+    overdue: int
+    open_tyres_per_year: int
+    open_account_count: int
+    won_account_count: int
+    stuck_stage: str | None
+    stuck_count: int
+    largest_open_account_id: int | None
+    weeks: list[WeekWindow]
+
+
+class PipelineList(BaseModel):
+    weekly_call_target: int
+    summary: PipelineSummary
+    items: list[PipelineAccountRead]
+
+
+class PipelineSettingsRead(BaseModel):
+    weekly_call_target: int
+
+
+class PipelineSettingsUpdate(BaseModel):
+    weekly_call_target: int | None = None
+
