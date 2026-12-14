@@ -20,5 +20,6 @@ lint:
 
 test:
 	cd backend && .venv/bin/pytest
+	npm test --prefix frontend
 	npm run build --prefix frontend
 	npm run lint --prefix frontend

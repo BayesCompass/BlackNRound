@@ -8,7 +8,7 @@ Black'N'Round is a tyre-workshop application with a React browser, a FastAPI API
 
 - Dealer Setup: implemented.
 - CRM Enquiries: implemented.
-- Pipeline: not implemented.
+- Pipeline: implemented.
 - Simulation: not implemented.
 
 ## Reference data and import constraints
@@ -50,7 +50,7 @@ The API listens on port 8091. The web app listens on port 4178. Open the overvie
 make test
 ```
 
-That runs the API tests, the TypeScript production build, and the frontend linter. Apply migrations before the tests. The health test expects a reachable database.
+That runs the API tests, the frontend tests, the TypeScript production build, and the frontend linter. Apply migrations before the tests. The health test expects a reachable database.
 
 ## Documentation references
 

@@ -1,4 +1,12 @@
-import type { EnquirySource, FollowUpChoice, FollowUpOutcome, LostReason } from "../../types/crm"
+import type {
+  BusinessType,
+  EnquirySource,
+  FollowUpChoice,
+  FollowUpOutcome,
+  LostReason,
+  PipelineOutcome,
+  PipelineStage,
+} from "../../types/crm"
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -77,4 +85,53 @@ export function shortDate(iso: string) {
     return iso
   }
   return `${Number(day)} ${months[monthIndex]}`
+}
+
+export const businessTypes: { code: BusinessType; label: string }[] = [
+  { code: "taxi_operator", label: "Taxi operator" },
+  { code: "fleet", label: "Fleet" },
+  { code: "school_buses", label: "School buses" },
+  { code: "corporate", label: "Corporate" },
+  { code: "car_rental", label: "Car rental" },
+  { code: "transporter", label: "Transporter" },
+]
+
+export const pipelineStages: { code: PipelineStage; label: string; border: string }[] = [
+  { code: "lead", label: "Lead", border: "#56607a" },
+  { code: "contacted", label: "Contacted", border: "#d48806" },
+  { code: "quote", label: "Quote", border: "#8b4ccf" },
+  { code: "won", label: "Won", border: "#f26a1b" },
+  { code: "lost", label: "Lost", border: "#d9365a" },
+]
+
+export const pipelineOutcomes: { code: PipelineOutcome; label: string }[] = [
+  { code: "interested", label: "Interested" },
+  { code: "call_back", label: "Call back" },
+  { code: "quote_sent", label: "Quote sent" },
+  { code: "visit_booked", label: "Visit booked" },
+  { code: "order_placed", label: "Order placed" },
+  { code: "not_now", label: "Not now" },
+  { code: "no_answer", label: "No answer" },
+  { code: "won", label: "Won" },
+  { code: "lost", label: "Lost" },
+]
+
+const businessTypeLabels = Object.fromEntries(businessTypes.map((item) => [item.code, item.label]))
+const stageLabels = Object.fromEntries(pipelineStages.map((item) => [item.code, item.label]))
+const pipelineOutcomeLabels = Object.fromEntries(pipelineOutcomes.map((item) => [item.code, item.label]))
+
+export function businessTypeLabel(code: string) {
+  return businessTypeLabels[code] ?? code
+}
+
+export function stageLabel(code: string) {
+  return stageLabels[code] ?? code
+}
+
+export function pipelineOutcomeLabel(code: string) {
+  return pipelineOutcomeLabels[code] ?? code
+}
+
+export function stageBorder(code: string) {
+  return pipelineStages.find((item) => item.code === code)?.border ?? "#56607a"
 }

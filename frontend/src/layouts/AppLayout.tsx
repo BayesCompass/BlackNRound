@@ -42,7 +42,9 @@ export function AppLayout() {
         </nav>
       </aside>
       <div className="min-w-0">
-        <main className="mx-auto max-w-5xl px-4 py-6 md:px-8 md:py-8">
+        <main
+          className={`mx-auto px-4 py-6 md:px-8 md:py-8 ${pathname.startsWith("/crm") ? "max-w-none" : "max-w-5xl"}`}
+        >
           <Outlet />
         </main>
       </div>

@@ -92,3 +92,100 @@ export type FollowUpDraft = {
   lost_reason?: LostReason
   note: string | null
 }
+
+export type BusinessType =
+  | "taxi_operator"
+  | "fleet"
+  | "school_buses"
+  | "corporate"
+  | "car_rental"
+  | "transporter"
+
+export type PipelineStage = "lead" | "contacted" | "quote" | "won" | "lost"
+
+export type PipelineOutcome =
+  | "interested"
+  | "call_back"
+  | "quote_sent"
+  | "visit_booked"
+  | "order_placed"
+  | "not_now"
+  | "no_answer"
+  | "won"
+  | "lost"
+
+export type PipelineCall = {
+  id: number
+  call_date: string
+  outcome: string
+  note: string | null
+}
+
+export type PipelineAccount = {
+  id: number
+  business_name: string
+  business_type: BusinessType
+  contact_name: string | null
+  mobile: string | null
+  vehicle_count: number
+  tyres_per_year: number
+  current_supplier: string
+  stage: PipelineStage
+  next_follow_up: string | null
+  call_count: number
+  last_call: PipelineCall | null
+  calls: PipelineCall[]
+}
+
+export type WeekWindow = {
+  start: string
+  end: string
+  calls: number
+}
+
+export type PipelineSummary = {
+  calls_this_week: number
+  calls_last_week: number
+  target_met: boolean
+  shortfall: number
+  due_today: number
+  overdue: number
+  open_tyres_per_year: number
+  open_account_count: number
+  won_account_count: number
+  stuck_stage: PipelineStage | null
+  stuck_count: number
+  largest_open_account_id: number | null
+  weeks: WeekWindow[]
+}
+
+export type PipelineList = {
+  weekly_call_target: number
+  summary: PipelineSummary
+  items: PipelineAccount[]
+}
+
+export type PipelineAccountDraft = {
+  business_name: string
+  business_type: BusinessType
+  contact_name: string | null
+  mobile: string | null
+  vehicle_count: number
+  tyres_per_year: number
+  current_supplier: string
+}
+
+export type PipelineAccountPatch = Partial<PipelineAccountDraft> & {
+  stage?: PipelineStage
+}
+
+export type PipelineCallDraft = {
+  outcome: PipelineOutcome
+  stage: PipelineStage
+  follow_up: FollowUpChoice
+  note: string | null
+}
+
+export type PipelineSettings = {
+  weekly_call_target: number
+}

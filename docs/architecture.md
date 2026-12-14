@@ -115,9 +115,17 @@ An enquiry has a name, mobile, source, requirement, status, and follow-up date, 
 
 The page lists the current workshop month, with three KPI cards, four source counts, and a snapshot. Called, source, and search change the table only. A lost enquiry stays in the month list, and a further call on it is refused. Field rules are in `docs/crm-functional-specification.md`.
 
-## CRM Pipeline pending work
+## CRM Pipeline implementation
 
-The Pipeline page has no board and no weekly-target editor.
+These routes are registered:
+
+- `GET /api/v1/pipeline`
+- `POST /api/v1/pipeline/accounts`
+- `PATCH /api/v1/pipeline/accounts/{id}`
+- `POST /api/v1/pipeline/accounts/{id}/calls`
+- `PATCH /api/v1/pipeline/settings`
+
+The Pipeline page is a five-column board. It shows the weekly call target, four KPI tiles, an eight-week chart, and a snapshot. Search changes the cards only. A Won card shows the account and its calls, and it does not claim that an order was placed. Field rules are in `docs/crm-functional-specification.md`.
 
 ## Simulation pending work
 
