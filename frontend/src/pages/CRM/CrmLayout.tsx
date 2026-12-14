@@ -2,8 +2,8 @@ import { NavLink, Outlet, useLocation } from "react-router"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
 
 const tabs = [
-  { to: "/crm/enquiries", label: "Enquiries — Inbound" },
-  { to: "/crm/pipeline", label: "Pipeline — Outbound" },
+  { to: "/crm/enquiries", label: "Enquiries" },
+  { to: "/crm/pipeline", label: "Pipeline" },
 ]
 
 export function CrmLayout() {
@@ -11,14 +11,12 @@ export function CrmLayout() {
   const { pathname } = useLocation()
 
   return (
-    <div>
-      <p className="text-xs uppercase tracking-[0.16em] text-stone-500">CRM</p>
-      <h2 className="mt-1 text-2xl font-semibold">Customer relationships</h2>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">
-        Inbound enquiries and the outbound pipeline are separate workflows. Neither one is built yet,
-        and this screen does not load customer records.
-      </p>
-      <div className="mt-6 flex gap-2 overflow-x-auto" role="tablist">
+    <div
+      className="-mx-4 -my-6 min-h-screen bg-[#f1f2f8] px-4 py-6 text-[#23253a] md:-mx-8 md:-my-8 md:px-8 md:py-8"
+      style={{ fontFamily: '"Segoe UI", system-ui, sans-serif' }}
+    >
+      <h2 className="text-2xl font-semibold">CRM</h2>
+      <div className="mt-4 flex gap-2 overflow-x-auto" role="tablist">
         {tabs.map((tab) => (
           <NavLink
             key={tab.to}
@@ -27,7 +25,7 @@ export function CrmLayout() {
             aria-selected={pathname === tab.to}
             className={({ isActive }) =>
               `whitespace-nowrap rounded-md px-3 py-2 text-sm ${
-                isActive ? "bg-[#161616] text-white" : "bg-white text-stone-700 ring-1 ring-black/10"
+                isActive ? "bg-[#f26a1b] text-white" : "bg-white text-[#23253a] ring-1 ring-[#e6e8f1]"
               }`
             }
           >
@@ -35,7 +33,7 @@ export function CrmLayout() {
           </NavLink>
         ))}
       </div>
-      <div className="mt-6">
+      <div className="mt-4">
         <Outlet />
       </div>
     </div>
