@@ -23,6 +23,15 @@ def test_health_reports_a_live_database() -> None:
     assert "postgresql" not in response.text
 
 
+def test_suite_is_not_connected_to_the_application_database() -> None:
+    from tests.conftest import _APP_DB, _TEST_DB
+
+    with engine.connect() as connection:
+        current = connection.execute(text("SELECT current_database()")).scalar_one()
+    assert current == _TEST_DB
+    assert current != _APP_DB
+
+
 def test_database_is_at_alembic_head() -> None:
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     head = ScriptDirectory.from_config(config).get_current_head()
