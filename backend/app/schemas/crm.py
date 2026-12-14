@@ -80,6 +80,13 @@ class PipelineCallRead(BaseModel):
     note: str | None
 
 
+class PipelineCallCreate(BaseModel):
+    outcome: str | None = None
+    stage: str | None = None
+    follow_up: str | None = None
+    note: str | None = None
+
+
 class PipelineAccountRead(BaseModel):
     id: int
     business_name: str

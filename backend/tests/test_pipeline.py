@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
@@ -28,6 +29,14 @@ def _account_count() -> int:
     db = SessionLocal()
     try:
         return int(db.scalar(select(func.count()).select_from(PipelineAccount)) or 0)
+    finally:
+        db.close()
+
+
+def _call_count() -> int:
+    db = SessionLocal()
+    try:
+        return int(db.scalar(select(func.count()).select_from(PipelineCall)) or 0)
     finally:
         db.close()
 
@@ -357,3 +366,267 @@ def test_missing_settings_row_is_reported() -> None:
             db.commit()
         finally:
             db.close()
+
+
+def _call_body(**overrides: object) -> dict:
+    payload = {
+        "outcome": "interested",
+        "stage": "contacted",
+        "follow_up": "in_a_week",
+        "note": "wants fleet price for 20 tyres",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _insert_call(account_id: int, call_date: object, outcome: str = "interested") -> None:
+    db = SessionLocal()
+    try:
+        db.add(
+            PipelineCall(
+                pipeline_account_id=account_id,
+                call_date=call_date,
+                outcome=outcome,
+                note=None,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_ordinary_outcomes_keep_the_submitted_stage_and_offset() -> None:
+    today = workshop_today()
+    outcomes = (
+        "interested",
+        "call_back",
+        "quote_sent",
+        "visit_booked",
+        "order_placed",
+        "not_now",
+        "no_answer",
+    )
+    for outcome in outcomes:
+        created = _create(business_name=outcome, mobile=None)
+        saved = client.post(
+            f"/api/v1/pipeline/accounts/{created['id']}/calls",
+            json=_call_body(outcome=outcome, stage="quote", follow_up="in_3_days", note="   "),
+        )
+        assert saved.status_code == 201, saved.json()
+        body = saved.json()
+        assert body["stage"] == "quote"
+        assert body["next_follow_up"] == (today + timedelta(days=3)).isoformat()
+        assert body["call_count"] == 1
+        assert body["calls"][0]["outcome"] == outcome
+        assert body["calls"][0]["call_date"] == today.isoformat()
+        assert body["calls"][0]["note"] is None
+        assert body["last_call"] == body["calls"][0]
+
+
+def test_won_forces_won_and_lost_clears_the_follow_up() -> None:
+    today = workshop_today()
+    won = _create(business_name="Won fleet", mobile="9847011111")
+    won_saved = client.post(
+        f"/api/v1/pipeline/accounts/{won['id']}/calls",
+        json=_call_body(outcome="won", stage="lead", follow_up="tomorrow"),
+    )
+    assert won_saved.status_code == 201
+    assert won_saved.json()["stage"] == "won"
+    assert won_saved.json()["next_follow_up"] == (today + timedelta(days=1)).isoformat()
+
+    won_without_date = _create(business_name="Won later", mobile="9847012222")
+    cleared = client.post(
+        f"/api/v1/pipeline/accounts/{won_without_date['id']}/calls",
+        json=_call_body(outcome="won", stage="quote", follow_up="no_follow_up"),
+    )
+    assert cleared.status_code == 201
+    assert cleared.json()["stage"] == "won"
+    assert cleared.json()["next_follow_up"] is None
+
+    lost = _create(business_name="Lost fleet", mobile="9847013333")
+    lost_saved = client.post(
+        f"/api/v1/pipeline/accounts/{lost['id']}/calls",
+        json=_call_body(outcome="lost", stage="contacted", follow_up="in_a_week", note="not now"),
+    )
+    assert lost_saved.status_code == 201
+    lost_body = lost_saved.json()
+    assert lost_body["stage"] == "lost"
+    assert lost_body["next_follow_up"] is None
+    assert lost_body["calls"][0]["outcome"] == "lost"
+    assert lost_body["calls"][0]["note"] == "not now"
+
+    ordinary_lost = _create(business_name="Interested but lost", mobile="9847014444")
+    ordinary = client.post(
+        f"/api/v1/pipeline/accounts/{ordinary_lost['id']}/calls",
+        json=_call_body(outcome="interested", stage="lost", follow_up="in_a_week"),
+    )
+    assert ordinary.status_code == 201
+    assert ordinary.json()["stage"] == "lost"
+    assert ordinary.json()["next_follow_up"] is None
+    assert ordinary.json()["calls"][0]["outcome"] == "interested"
+
+
+def test_invalid_call_inserts_nothing() -> None:
+    created = _create()
+    cases = [
+        _call_body(outcome="called"),
+        _call_body(stage="visit"),
+        _call_body(follow_up="next_week"),
+        _call_body(note="x" * 501),
+        {},
+    ]
+    for payload in cases:
+        response = client.post(f"/api/v1/pipeline/accounts/{created['id']}/calls", json=payload)
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Choose a valid value."
+    assert _call_count() == 0
+    item = client.get("/api/v1/pipeline").json()["items"][0]
+    assert item["stage"] == "lead"
+    assert item["call_count"] == 0
+    assert item["next_follow_up"] == workshop_today().isoformat()
+
+
+def test_unknown_account_call_is_not_found() -> None:
+    response = client.post("/api/v1/pipeline/accounts/999999/calls", json=_call_body())
+    assert response.status_code == 404
+    assert response.json()["detail"] == "That business is not in the pipeline."
+    assert _call_count() == 0
+
+
+def test_calls_append_and_weekly_counts_update_immediately() -> None:
+    today = workshop_today()
+    first_account = _create(business_name="First fleet", mobile="9847021111")
+    second_account = _create(business_name="Second fleet", mobile="9847022222")
+    enquiries_before = _enquiry_count()
+    first = client.post(
+        f"/api/v1/pipeline/accounts/{first_account['id']}/calls",
+        json=_call_body(outcome="interested", stage="contacted", follow_up="in_a_week"),
+    )
+    assert first.status_code == 201
+    assert first.json()["call_count"] == 1
+    assert first.json()["next_follow_up"] == (today + timedelta(days=7)).isoformat()
+    second = client.post(
+        f"/api/v1/pipeline/accounts/{first_account['id']}/calls",
+        json=_call_body(outcome="call_back", stage="quote", follow_up="tomorrow", note=None),
+    )
+    assert second.status_code == 201
+    body = second.json()
+    assert body["call_count"] == 2
+    assert [call["outcome"] for call in body["calls"]] == ["interested", "call_back"]
+    assert body["calls"][0]["id"] < body["calls"][1]["id"]
+    assert body["last_call"]["id"] == body["calls"][1]["id"]
+    assert body["stage"] == "quote"
+    assert body["next_follow_up"] == (today + timedelta(days=1)).isoformat()
+    assert _enquiry_count() == enquiries_before
+
+    listed = client.get("/api/v1/pipeline")
+    summary = listed.json()["summary"]
+    assert summary["calls_this_week"] == 2
+    assert summary["calls_last_week"] == 0
+    assert summary["target_met"] is False
+    assert summary["shortfall"] == 18
+    assert summary["weeks"][-1]["calls"] == 2
+    assert summary["weeks"][-1]["end"] == today.isoformat()
+
+    searched = client.get("/api/v1/pipeline", params={"q": "second"})
+    assert [item["id"] for item in searched.json()["items"]] == [second_account["id"]]
+    assert searched.json()["summary"]["calls_this_week"] == 2
+
+    patched = client.patch("/api/v1/pipeline/settings", json={"weekly_call_target": 2})
+    assert patched.status_code == 200
+    updated = client.get("/api/v1/pipeline").json()["summary"]
+    assert updated["calls_this_week"] == 2
+    assert updated["target_met"] is True
+    assert updated["shortfall"] == 0
+
+
+def test_week_windows_are_consecutive_and_use_kolkata_dates() -> None:
+    today = workshop_today()
+    kolkata = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    utc_today = datetime.now(UTC).date()
+    created = _create()
+    saved = client.post(f"/api/v1/pipeline/accounts/{created['id']}/calls", json=_call_body())
+    assert saved.status_code == 201
+    assert saved.json()["calls"][0]["call_date"] == today.isoformat()
+    assert today == kolkata
+    if utc_today != kolkata:
+        assert saved.json()["calls"][0]["call_date"] != utc_today.isoformat()
+
+    for days_ago in (6, 7, 13, 14, 55, 56):
+        _insert_call(created["id"], today - timedelta(days=days_ago))
+
+    summary = client.get("/api/v1/pipeline").json()["summary"]
+    weeks = summary["weeks"]
+    assert len(weeks) == 8
+    previous_end = None
+    for window in weeks:
+        start = datetime.strptime(window["start"], "%Y-%m-%d").date()
+        end = datetime.strptime(window["end"], "%Y-%m-%d").date()
+        assert (end - start).days == 6
+        if previous_end is not None:
+            assert start == previous_end + timedelta(days=1)
+        previous_end = end
+    assert weeks[0]["start"] == (today - timedelta(days=55)).isoformat()
+    assert weeks[0]["end"] == (today - timedelta(days=49)).isoformat()
+    assert weeks[-2]["start"] == (today - timedelta(days=13)).isoformat()
+    assert weeks[-2]["end"] == (today - timedelta(days=7)).isoformat()
+    assert weeks[-1]["start"] == (today - timedelta(days=6)).isoformat()
+    assert weeks[-1]["end"] == today.isoformat()
+    assert summary["calls_this_week"] == 2
+    assert summary["calls_last_week"] == 2
+    assert weeks[-1]["calls"] == 2
+    assert weeks[-2]["calls"] == 2
+    assert weeks[-3]["calls"] == 1
+    assert weeks[0]["calls"] == 1
+    assert sum(window["calls"] for window in weeks) == 6
+
+
+def test_call_on_a_lost_account_can_move_it_back() -> None:
+    today = workshop_today()
+    created = _create()
+    closed = client.post(
+        f"/api/v1/pipeline/accounts/{created['id']}/calls",
+        json=_call_body(outcome="lost", stage="contacted", follow_up="in_a_week"),
+    )
+    assert closed.status_code == 201
+    reopened = client.post(
+        f"/api/v1/pipeline/accounts/{created['id']}/calls",
+        json=_call_body(outcome="interested", stage="lead", follow_up="in_a_week"),
+    )
+    assert reopened.status_code == 201
+    body = reopened.json()
+    assert body["stage"] == "lead"
+    assert body["next_follow_up"] == (today + timedelta(days=7)).isoformat()
+    assert body["call_count"] == 2
+    assert [call["outcome"] for call in body["calls"]] == ["lost", "interested"]
+
+
+def test_stuck_stage_uses_overdue_open_accounts_after_a_call() -> None:
+    today = workshop_today()
+    due = _create(business_name="Due lead", tyres_per_year=40, mobile="9847031111")
+    overdue_lead = _create(business_name="Overdue lead", tyres_per_year=10, mobile="9847032222")
+    overdue_quote = _create(business_name="Overdue quote", tyres_per_year=25, mobile="9847033333")
+    _set_account(overdue_lead["id"], next_follow_up=today - timedelta(days=1))
+    client.post(
+        f"/api/v1/pipeline/accounts/{overdue_quote['id']}/calls",
+        json=_call_body(outcome="quote_sent", stage="quote", follow_up="no_follow_up"),
+    )
+    _set_account(overdue_quote["id"], next_follow_up=today - timedelta(days=2))
+    summary = client.get("/api/v1/pipeline").json()["summary"]
+    assert summary["stuck_stage"] == "lead"
+    assert summary["stuck_count"] == 1
+    assert summary["largest_open_account_id"] == due["id"]
+    assert summary["calls_this_week"] == 1
+
+
+def test_cross_site_call_is_refused() -> None:
+    created = _create()
+    response = client.post(
+        f"/api/v1/pipeline/accounts/{created['id']}/calls",
+        json=_call_body(),
+        headers={"Sec-Fetch-Site": "cross-site"},
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Cross-site requests are not allowed."
+    assert _call_count() == 0
+    assert client.get("/api/v1/pipeline").json()["items"][0]["call_count"] == 0

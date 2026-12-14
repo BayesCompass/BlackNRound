@@ -7,10 +7,12 @@ from app.models.crm import (
     BUSINESS_TYPES,
     ENQUIRY_SOURCES,
     LOST_REASONS,
+    PIPELINE_OUTCOMES,
     PIPELINE_STAGES,
     Enquiry,
     EnquiryCall,
     PipelineAccount,
+    PipelineCall,
 )
 from app.repositories.crm import EnquiryRepository, PipelineRepository
 from app.schemas.crm import (
@@ -24,6 +26,7 @@ from app.schemas.crm import (
     PipelineAccountCreate,
     PipelineAccountRead,
     PipelineAccountUpdate,
+    PipelineCallCreate,
     PipelineCallRead,
     PipelineList,
     PipelineSettingsRead,
@@ -375,6 +378,33 @@ class PipelineService:
         self.db.flush()
         return self._present(account.id)
 
+    def add_call(self, account_id: int, payload: PipelineCallCreate) -> PipelineAccountRead:
+        account = self._require(account_id)
+        outcome = _required_code(payload.outcome, PIPELINE_OUTCOMES)
+        stage = _required_code(payload.stage, PIPELINE_STAGES)
+        follow_up = (payload.follow_up or "").strip()
+        if follow_up not in FOLLOW_UP_OFFSETS:
+            raise CrmError(422, "Choose a valid value.")
+        note = _clean_text(payload.note, 500)
+        if outcome == "won":
+            stage = "won"
+        elif outcome == "lost":
+            stage = "lost"
+        next_follow_up = None if stage == "lost" else _follow_up_date(follow_up)
+        self.db.add(
+            PipelineCall(
+                pipeline_account_id=account.id,
+                call_date=workshop_today(),
+                outcome=outcome,
+                note=note,
+            )
+        )
+        account.stage = stage
+        account.next_follow_up = next_follow_up
+        account.updated_at = datetime.now(UTC)
+        self.db.flush()
+        return self._present(account.id)
+
     def update_target(self, payload: PipelineSettingsUpdate) -> PipelineSettingsRead:
         settings = self._settings()
         sent = payload.model_dump(exclude_unset=True)
@@ -471,10 +501,12 @@ def _pipeline_summary(accounts: list[PipelineAccount], target: int, today: date)
         if stuck_counts[stage] > stuck_count:
             stuck_stage = stage
             stuck_count = stuck_counts[stage]
-    calls_this_week = 0
+    weeks = _week_windows(today, accounts)
+    calls_this_week = weeks[-1].calls
+    calls_last_week = weeks[-2].calls
     return PipelineSummary(
         calls_this_week=calls_this_week,
-        calls_last_week=0,
+        calls_last_week=calls_last_week,
         target_met=calls_this_week >= target,
         shortfall=max(target - calls_this_week, 0),
         due_today=due_today,
@@ -485,16 +517,22 @@ def _pipeline_summary(accounts: list[PipelineAccount], target: int, today: date)
         stuck_stage=stuck_stage,
         stuck_count=stuck_count,
         largest_open_account_id=largest_id,
-        weeks=_week_windows(today),
+        weeks=weeks,
     )
 
 
-def _week_windows(today: date) -> list[WeekWindow]:
+def _week_windows(today: date, accounts: list[PipelineAccount]) -> list[WeekWindow]:
     windows = []
     for index in range(8):
         end = today - timedelta(days=(7 - index) * 7)
         start = end - timedelta(days=6)
-        windows.append(WeekWindow(start=start, end=end, calls=0))
+        calls = sum(
+            1
+            for account in accounts
+            for call in account.calls
+            if start <= call.call_date <= end
+        )
+        windows.append(WeekWindow(start=start, end=end, calls=calls))
     return windows
 
 

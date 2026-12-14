@@ -6,6 +6,7 @@ from app.schemas.crm import (
     PipelineAccountCreate,
     PipelineAccountRead,
     PipelineAccountUpdate,
+    PipelineCallCreate,
     PipelineList,
     PipelineSettingsRead,
     PipelineSettingsUpdate,
@@ -34,6 +35,15 @@ def list_pipeline(q: str | None = None, db: Session = Depends(get_db)) -> Pipeli
 @router.post("/accounts", response_model=PipelineAccountRead, status_code=201)
 def create_account(payload: PipelineAccountCreate, db: Session = Depends(get_db)) -> PipelineAccountRead:
     return _call(lambda: _service(db).create_account(payload))
+
+
+@router.post("/accounts/{account_id}/calls", response_model=PipelineAccountRead, status_code=201)
+def add_call(
+    account_id: int,
+    payload: PipelineCallCreate,
+    db: Session = Depends(get_db),
+) -> PipelineAccountRead:
+    return _call(lambda: _service(db).add_call(account_id, payload))
 
 
 @router.patch("/accounts/{account_id}", response_model=PipelineAccountRead)
