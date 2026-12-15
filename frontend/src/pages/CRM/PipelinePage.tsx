@@ -273,7 +273,7 @@ function Kpi({ label, value, detail, tone }: { label: string; value: string; det
   return (
     <section className="rounded-[14px] bg-white p-4 shadow-[0_1px_2px_rgba(22,26,52,0.05),0_6px_20px_rgba(22,26,52,0.05)]">
       <p className="text-sm text-[#6c7088]">{label}</p>
-      <p className={`mt-1 text-3xl font-semibold ${accent}`}>{value}</p>
+      <p className={`mt-1 font-display text-3xl font-semibold ${accent}`}>{value}</p>
       {detail ? <p className="mt-1 text-sm text-[#6c7088]">{detail}</p> : null}
     </section>
   )

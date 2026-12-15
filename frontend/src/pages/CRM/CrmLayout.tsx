@@ -36,7 +36,6 @@ export function CrmLayout() {
   return (
     <div
       className="-mx-4 -my-6 min-h-screen bg-[#f1f2f8] px-4 py-6 text-[#23253a] md:-mx-8 md:-my-8 md:px-8 md:py-8"
-      style={{ fontFamily: '"Segoe UI", system-ui, sans-serif' }}
     >
       <h2 className="text-2xl font-semibold">CRM</h2>
       <div

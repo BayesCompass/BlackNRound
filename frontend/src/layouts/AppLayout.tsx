@@ -16,13 +16,9 @@ export function AppLayout() {
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[240px_1fr]">
-      <aside className="border-b border-black/10 bg-[#161616] text-[#f4f1eb] md:border-b-0 md:border-r">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <span className="grid h-9 w-9 place-items-center rounded-full border-2 border-[#c7b18a]" aria-hidden="true" />
-          <div>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-[#c7b18a]">Workshop</p>
-            <p className="text-base font-semibold leading-5">Black'N'Round</p>
-          </div>
+      <aside className="border-b border-white/10 bg-[#050506] bg-[radial-gradient(circle_at_0_100%,rgba(242,106,27,0.14),transparent_55%)] text-[#b9bdd4] md:border-b-0 md:border-r">
+        <div className="px-5 py-5">
+          <p className="font-display text-[17px] font-semibold leading-none tracking-[0.2px] text-white">Black'N'Round</p>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:block md:px-3 md:pb-6">
           {links.map((link) => {
@@ -31,8 +27,10 @@ export function AppLayout() {
               <NavLink
                 key={link.to}
                 to={link.to}
-                className={`block whitespace-nowrap rounded-md px-3 py-2 text-sm ${
-                  active ? "bg-white/10 text-white" : "text-white/70 hover:bg-white/5 hover:text-white"
+                className={`block whitespace-nowrap rounded-[10px] px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f26a1b] ${
+                  active
+                    ? "bg-gradient-to-br from-[#f26a1b] to-[#ff8f3f] font-semibold text-white shadow-[0_4px_14px_rgba(242,106,27,0.35)]"
+                    : "text-[#b9bdd4] hover:bg-white/[0.06] hover:text-white"
                 }`}
               >
                 {link.label}

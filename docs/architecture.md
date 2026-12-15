@@ -134,4 +134,4 @@ A later customer load keeps every source row, including duplicates, and must not
 
 ## Visual identity and remaining work
 
-The shell uses a near-black navigation, a warm paper background, and a brass ring mark. CRM pages use the HTML surface and pill colours. Inputs are plain Tailwind fields, and no component library is installed. The shell restyle is still outstanding.
+The shell uses the HTML rail `#050506`, the work surface `#f1f2f8`, Figtree for text, and Poppins for the wordmark, page titles, and KPI figures. CRM pages use the HTML surface and pill colours. Setup primary buttons stay near-black. Inputs are plain Tailwind fields, and no component library is installed.
