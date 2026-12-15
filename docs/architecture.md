@@ -126,7 +126,7 @@ The Pipeline page is a five-column board. It shows the weekly call target, four 
 
 ## Simulation forecast
 
-`POST /api/v1/simulation/forecast` runs the month-by-month draw. The handler has no database session. It does not read Dealer Setup, CRM, or any sample workbook. The request supplies every expected level, swing, balance, and cash figure. An omitted season is flat and the response labels it `flat`. Rules and fixtures are in `docs/simulation-functional-specification.md`. The buy-ahead calculation and the Simulation page are not built. Pandas and NumPy are installed and are not imported.
+`POST /api/v1/simulation/forecast` runs the month-by-month draw. The handler has no database session. It does not read Dealer Setup, CRM, or any sample workbook. The request supplies every expected level, swing, balance, and cash figure. An omitted season is flat and the response labels it `flat`. Rules and fixtures are in `docs/simulation-functional-specification.md`. The Simulation page posts the figures on screen to that endpoint. Expected levels, balances, cash, and fixed expenses start blank. A Dealer Setup total is offered only as a suggestion. Buy-ahead is a placeholder. Pandas and NumPy are installed and are not imported.
 
 ## Reference data and import constraints
 

@@ -9,7 +9,7 @@ Black'N'Round is a tyre-workshop application with a React browser, a FastAPI API
 - Dealer Setup: implemented.
 - CRM Enquiries: implemented.
 - Pipeline: implemented.
-- Simulation: not implemented.
+- Simulation: month-by-month forecast and screen are implemented. Buy-ahead is not implemented.
 
 ## Reference data and import constraints
 
