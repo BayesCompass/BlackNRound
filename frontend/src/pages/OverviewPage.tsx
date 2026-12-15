@@ -31,8 +31,8 @@ export function OverviewPage() {
       <h2 className="mt-1 text-2xl font-semibold">Black'N'Round</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">
         This screen confirms that the browser, the API, and PostgreSQL can reach each other.
-        Dealer setup stores the monthly expense template. CRM and month-by-month Simulation
-        are loaded. Buy-ahead Simulation is not loaded yet.
+        Dealer setup stores the monthly expense template. CRM, month-by-month Simulation,
+        and buy-ahead Simulation are loaded. Copying a buy-ahead order does not create a purchase.
       </p>
 
       <section className="mt-6 rounded-lg border border-black/10 bg-white px-5 py-2" aria-live="polite">

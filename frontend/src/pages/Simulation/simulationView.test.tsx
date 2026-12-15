@@ -194,10 +194,11 @@ describe("Simulation page", () => {
     expect(screen.queryByText(/Yours/)).toBeNull()
   })
 
-  it("leaves the buy-ahead tab as a placeholder", async () => {
+  it("opens a blank buy-ahead tab and does not call the forecast", async () => {
     render(<SimulationPage />)
     fireEvent.click(screen.getByRole("tab", { name: "Price change: buy ahead?" }))
-    expect(screen.getByText("This part is not available yet.")).toBeTruthy()
+    expect((screen.getByLabelText("Brand") as HTMLInputElement).value).toBe("")
+    expect(screen.getByText("Nothing here reads a catalogue or places an order.")).toBeTruthy()
     expect(screen.queryByLabelText("Tyres sold")).toBeNull()
     await waitFor(() => expect(fetchSetup).toHaveBeenCalled())
     expect(runForecast).not.toHaveBeenCalled()

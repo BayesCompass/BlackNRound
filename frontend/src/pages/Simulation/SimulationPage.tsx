@@ -6,6 +6,7 @@ import { runForecast } from "../../services/simulation"
 import type { ForecastRequest, ForecastResponse } from "../../types/simulation"
 import type { SetupSnapshot } from "../../types/setup"
 import { errorMessage } from "../../utils/errors"
+import { BuyAheadPanel } from "./BuyAheadPanel"
 import { CashFlowChart } from "./CashFlowChart"
 import {
   emptyDraft,
@@ -145,15 +146,12 @@ export function SimulationPage() {
         </TabButton>
       </div>
 
-      {tab === "buy" ? (
-        <section className={`mt-4 ${cardClass}`}>
-          <h3 className="text-[15px] font-semibold">Price change: buy ahead?</h3>
-          <p className="mt-2 text-sm">This part is not available yet.</p>
-          <p className="mt-1 text-sm text-[#6c7088]">
-            The price-change calculation has not been built. Nothing here reads a catalogue or places an order.
-          </p>
-        </section>
-      ) : (
+      <BuyAheadPanel
+        active={tab === "buy"}
+        seedCash={draft.money.cash_in_hand}
+        seedBank={draft.money.bank_balance}
+      />
+      {tab === "plan" ? (
         <div className="mt-4">
           <div className="mb-3 flex justify-end">
             <button
@@ -318,7 +316,7 @@ export function SimulationPage() {
             onToggleTable={() => setShowTable((value) => !value)}
           />
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
