@@ -117,7 +117,7 @@ export function PipelinePage() {
           <Kpi
             label="Won accounts"
             value={String(summary.won_account_count)}
-            detail="Won accounts bill later as Fleet customers."
+            detail=""
             tone="amber"
           />
         </div>
@@ -227,7 +227,7 @@ export function PipelinePage() {
                 />
                 <Snapshot
                   label="Won accounts"
-                  value={`${countPhrase(summary.won_account_count, "account", "accounts")}. They bill as Fleet customers with their own price and credit days.`}
+                  value={`${countPhrase(summary.won_account_count, "account", "accounts")}.`}
                 />
               </dl>
             </section>
@@ -238,7 +238,7 @@ export function PipelinePage() {
       {creating ? (
         <AddBusinessDialog
           onClose={() => setCreating(false)}
-          onSaved={() => refresh("Business added · first call today")}
+          onSaved={() => refresh("Business added · follow-up today")}
         />
       ) : null}
       {openAccount ? (
@@ -274,7 +274,7 @@ function Kpi({ label, value, detail, tone }: { label: string; value: string; det
     <section className="rounded-[14px] bg-white p-4 shadow-[0_1px_2px_rgba(22,26,52,0.05),0_6px_20px_rgba(22,26,52,0.05)]">
       <p className="text-sm text-[#6c7088]">{label}</p>
       <p className={`mt-1 text-3xl font-semibold ${accent}`}>{value}</p>
-      <p className="mt-1 text-sm text-[#6c7088]">{detail}</p>
+      {detail ? <p className="mt-1 text-sm text-[#6c7088]">{detail}</p> : null}
     </section>
   )
 }

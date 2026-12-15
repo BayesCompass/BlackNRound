@@ -89,9 +89,6 @@ Used by an API and a screen:
 - `recurring_expenses`
 - `enquiries`
 - `enquiry_calls`
-
-Present, with no route reading or writing them:
-
 - `crm_settings`, weekly call target 20
 - `pipeline_accounts`
 - `pipeline_calls`

@@ -263,7 +263,7 @@ export function AddBusinessDialog({ onClose, onSaved }: { onClose: () => void; o
           <button type="submit" className={primaryClass} disabled={saving}>
             {saving ? "Saving…" : "Add business"}
           </button>
-          <p className="text-sm text-[#6c7088]">First call is set for today.</p>
+          <p className="text-sm text-[#6c7088]">No call is recorded yet. The follow-up date is today.</p>
         </div>
       </form>
     </Dialog>
