@@ -34,13 +34,10 @@ export function CrmLayout() {
   }
 
   return (
-    <div
-      className="-mx-4 -my-6 min-h-screen bg-[#f1f2f8] px-4 py-6 text-[#23253a] md:-mx-8 md:-my-8 md:px-8 md:py-8"
-    >
-      <h2 className="text-2xl font-semibold">CRM</h2>
+    <div>
       <div
         ref={tabListRef}
-        className="mt-4 flex gap-2 overflow-x-auto"
+        className="mb-[18px] flex gap-1.5 overflow-x-auto"
         role="tablist"
         aria-label="CRM"
         onKeyDown={onTabListKeyDown}
@@ -52,8 +49,10 @@ export function CrmLayout() {
             role="tab"
             aria-selected={pathname === tab.to}
             className={({ isActive }) =>
-              `whitespace-nowrap rounded-md px-3 py-2 text-sm ${
-                isActive ? "bg-[#f26a1b] text-white" : "bg-white text-[#23253a] ring-1 ring-[#e6e8f1]"
+              `whitespace-nowrap rounded-full border px-3.5 py-2 text-[13.5px] ${
+                isActive
+                  ? "border-[#2f3349] bg-[#1c1e2e] font-semibold text-[#ebecf4] shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
+                  : "border-transparent text-[#a2a6bd]"
               }`
             }
           >

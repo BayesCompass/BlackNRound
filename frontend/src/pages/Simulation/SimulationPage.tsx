@@ -132,10 +132,7 @@ export function SimulationPage() {
 
   return (
     <div>
-      <header>
-        <h2 className="font-display text-[23px] font-semibold tracking-[-0.2px]">Simulation</h2>
-        <p className="mt-1 text-sm text-[#6c7088]">Plan month by month, or test a price change before you buy.</p>
-      </header>
+      <p className="text-sm text-[#6c7088]">Plan month by month, or test a price change before you buy.</p>
 
       <div className="mt-4 flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="Simulation">
         <TabButton active={tab === "plan"} onClick={() => setTab("plan")}>

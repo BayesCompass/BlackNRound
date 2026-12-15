@@ -5,6 +5,7 @@ import { EnquiriesPage } from "../pages/CRM/EnquiriesPage"
 import { PipelinePage } from "../pages/CRM/PipelinePage"
 import { NotFoundPage } from "../pages/NotFoundPage"
 import { OverviewPage } from "../pages/OverviewPage"
+import { SectionPendingPage } from "../pages/SectionPendingPage"
 import { SimulationPage } from "../pages/Simulation/SimulationPage"
 import { ExpensesPage } from "../pages/Setup/ExpensesPage"
 import { ReviewPage } from "../pages/Setup/ReviewPage"
@@ -17,6 +18,12 @@ export function AppRoutes() {
       <Routes>
         <Route element={<AppLayout />}>
           <Route index element={<OverviewPage />} />
+          <Route path="billing" element={<SectionPendingPage title="Billing & Clienteling" />} />
+          <Route path="complaints" element={<SectionPendingPage title="Complaints" />} />
+          <Route path="products" element={<SectionPendingPage title="Products, Price & Schemes" />} />
+          <Route path="inward" element={<SectionPendingPage title="Inward & Invoices" />} />
+          <Route path="analytics" element={<SectionPendingPage title="Analytics" />} />
+          <Route path="accounts" element={<SectionPendingPage title="Accounts & GST" />} />
           <Route path="setup" element={<SetupLayout />}>
             <Route index element={<SetupHomePage />} />
             <Route path="expenses" element={<ExpensesPage />} />

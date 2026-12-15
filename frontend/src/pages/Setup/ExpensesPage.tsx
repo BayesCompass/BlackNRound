@@ -206,7 +206,7 @@ export function ExpensesPage() {
                   type="button"
                   disabled={savingId === expense.id}
                   onClick={() => void saveOne(expense)}
-                  className="rounded-md bg-[#161616] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+                  className="rounded-md bg-[#f26a1b] px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
                 >
                   {savingId === expense.id ? "Saving…" : "Save"}
                 </button>

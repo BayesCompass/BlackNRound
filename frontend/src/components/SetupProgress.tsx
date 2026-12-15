@@ -26,14 +26,14 @@ export function SetupProgress({ snapshot }: { snapshot: SetupSnapshot }) {
         </p>
       </div>
       <div
-        className="mt-2 h-2 rounded-full bg-black/10"
+        className="mt-2 h-2 rounded-full bg-[#242739]"
         role="progressbar"
         aria-valuenow={completed}
         aria-valuemin={0}
         aria-valuemax={total}
         aria-label="Setup steps complete"
       >
-        <div className="h-2 rounded-full bg-[#161616]" style={{ width: `${width}%` }} />
+        <div className="h-2 rounded-full bg-[#f26a1b]" style={{ width: `${width}%` }} />
       </div>
       <ol className="mt-3 flex gap-2 overflow-x-auto pb-1">
         {snapshot.steps.map((step) => {
@@ -43,7 +43,7 @@ export function SetupProgress({ snapshot }: { snapshot: SetupSnapshot }) {
               <NavLink
                 to={step.path}
                 className={`block rounded-md px-3 py-2 text-sm ${
-                  active ? "bg-[#161616] text-white" : "bg-white text-stone-700 ring-1 ring-black/10"
+                  active ? "bg-[#f26a1b] text-white" : "bg-[#242739] text-[#ebecf4] ring-1 ring-[#2f3349]"
                 }`}
               >
                 <span className="font-medium">

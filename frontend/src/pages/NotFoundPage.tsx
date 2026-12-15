@@ -7,10 +7,10 @@ export function NotFoundPage() {
     <div>
       <h2 className="text-2xl font-semibold">That page is not in this build</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">
-        This build includes Overview, Setup, CRM, and Simulation.
+        This build includes Dashboard, CRM, Simulation, and Settings.
       </p>
-      <Link to="/" className="mt-5 inline-block text-sm font-medium underline">
-        Back to overview
+      <Link to="/" className="mt-5 inline-block text-sm font-medium text-[#5b8fff] underline">
+        Back to the dashboard
       </Link>
     </div>
   )

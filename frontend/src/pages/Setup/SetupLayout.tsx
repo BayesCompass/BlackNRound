@@ -69,9 +69,7 @@ export function SetupLayout() {
 
   return (
     <div>
-      <p className="text-xs uppercase tracking-[0.16em] text-stone-500">Dealer setup</p>
-      <h2 className="mt-1 text-2xl font-semibold">Onboarding</h2>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">
+      <p className="max-w-2xl text-sm leading-6 text-stone-600">
         Work through the steps in any order. A skipped step stays on this list until you resume it.
       </p>
       <div className="mt-6">
