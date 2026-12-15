@@ -124,9 +124,9 @@ These routes are registered:
 
 The Pipeline page is a five-column board. It shows the weekly call target, four KPI tiles, an eight-week chart, and a snapshot. Search changes the cards only. A Won card shows the account and its calls, and it does not claim that an order was placed. Field rules are in `docs/crm-functional-specification.md`.
 
-## Simulation pending work
+## Simulation forecast
 
-The original HTML application has been inspected. No calculation or chart is built. Pandas and NumPy are installed and are not imported.
+`POST /api/v1/simulation/forecast` runs the month-by-month draw. The handler has no database session. It does not read Dealer Setup, CRM, or any sample workbook. The request supplies every expected level, swing, balance, and cash figure. An omitted season is flat and the response labels it `flat`. Rules and fixtures are in `docs/simulation-functional-specification.md`. The buy-ahead calculation and the Simulation page are not built. Pandas and NumPy are installed and are not imported.
 
 ## Reference data and import constraints
 
