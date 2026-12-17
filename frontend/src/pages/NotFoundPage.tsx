@@ -9,7 +9,7 @@ export function NotFoundPage() {
       <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">
         This build includes Dashboard, CRM, Simulation, and Settings.
       </p>
-      <Link to="/" className="mt-5 inline-block text-sm font-medium text-[#5b8fff] underline">
+      <Link to="/" className="mt-5 inline-block text-sm font-medium text-[#2563eb] underline">
         Back to the dashboard
       </Link>
     </div>

@@ -26,7 +26,7 @@ export function SetupProgress({ snapshot }: { snapshot: SetupSnapshot }) {
         </p>
       </div>
       <div
-        className="mt-2 h-2 rounded-full bg-[#242739]"
+        className="mt-2 h-2 rounded-full bg-[#f4f5fa]"
         role="progressbar"
         aria-valuenow={completed}
         aria-valuemin={0}
@@ -43,7 +43,7 @@ export function SetupProgress({ snapshot }: { snapshot: SetupSnapshot }) {
               <NavLink
                 to={step.path}
                 className={`block rounded-md px-3 py-2 text-sm ${
-                  active ? "bg-[#f26a1b] text-white" : "bg-[#242739] text-[#ebecf4] ring-1 ring-[#2f3349]"
+                  active ? "bg-[#f26a1b] text-white" : "bg-[#f4f5fa] text-[#23253a] ring-1 ring-[#e6e8f1]"
                 }`}
               >
                 <span className="font-medium">

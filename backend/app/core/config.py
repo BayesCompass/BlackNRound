@@ -11,6 +11,10 @@ class Settings(BaseSettings):
 
     database_url: str
     cors_origins: str = "http://127.0.0.1:4178,http://localhost:4178"
+    # Production sets this true. The server does not infer it from the request host.
+    cookie_secure: bool = False
+    # When empty, authenticated origin checks use cors_origins.
+    auth_allowed_origins: str = ""
 
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT / ".env",
@@ -21,6 +25,11 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def allowed_auth_origins(self) -> set[str]:
+        raw = self.auth_allowed_origins.strip() or self.cors_origins
+        return {origin.strip() for origin in raw.split(",") if origin.strip()}
 
 
 settings = Settings()

@@ -6,12 +6,20 @@ from fastapi.testclient import TestClient
 from pydantic_core import PydanticUndefined
 
 from app.api.v1.endpoints.simulation import router as simulation_router
+from app.auth.pending import observed_permission
 from app.main import app
+from tests.owner_session import ensure_owner_session
 from app.schemas.simulation import ForecastRequest
 from app.services.simulation import PATH_COUNT, run_forecast
 from app.utils.dates import workshop_today
 
 client = TestClient(app)
+
+
+def setup_function() -> None:
+    ensure_owner_session(client)
+
+
 _TOLERANCE = 1e-6
 _BACKEND = Path(__file__).resolve().parents[1]
 
@@ -449,7 +457,7 @@ def test_an_invalid_date_is_rejected() -> None:
 def test_forecast_handler_does_not_open_a_database_session() -> None:
     route = next(item for item in simulation_router.routes if item.path == "/simulation/forecast")
     assert route.methods == {"POST"}
-    assert route.dependant.dependencies == []
+    assert observed_permission(route.dependant) == ("module", "simulation")
     assert set(inspect.signature(route.endpoint).parameters) == {"payload"}
     assert "/api/v1/simulation/forecast" in app.openapi()["paths"]
     for relative in ("app/services/simulation.py", "app/api/v1/endpoints/simulation.py", "app/schemas/simulation.py"):

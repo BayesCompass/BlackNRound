@@ -51,8 +51,8 @@ export function CrmLayout() {
             className={({ isActive }) =>
               `whitespace-nowrap rounded-full border px-3.5 py-2 text-[13.5px] ${
                 isActive
-                  ? "border-[#2f3349] bg-[#1c1e2e] font-semibold text-[#ebecf4] shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
-                  : "border-transparent text-[#a2a6bd]"
+                  ? "border-[#e6e8f1] bg-white font-semibold text-[#23253a] shadow-[0_1px_2px_rgba(22,26,52,0.05),0_6px_20px_rgba(22,26,52,0.05)]"
+                  : "border-transparent text-[#6c7088] hover:bg-white hover:text-[#23253a]"
               }`
             }
           >

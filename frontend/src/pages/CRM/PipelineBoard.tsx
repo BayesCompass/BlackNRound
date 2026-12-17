@@ -43,7 +43,7 @@ export function PipelineBoard({
             key={column.code}
             aria-label={column.label}
             className={`grid content-start gap-2.5 rounded-[14px] p-2.5 ${
-              column.code === "lost" ? "border border-dashed border-[#e6e8f1] bg-transparent" : "border border-[#e6e8f1] bg-[#f7f8fc]"
+              column.code === "lost" ? "border border-dashed border-[#e6e8f1] bg-transparent" : "border border-[#e6e8f1] bg-[#f4f5fa]"
             } ${over === column.code ? "border-[#f26a1b] bg-[#fff4ec]" : ""}`}
             onDragOver={(event) => {
               event.preventDefault()

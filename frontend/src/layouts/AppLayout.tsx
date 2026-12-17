@@ -1,85 +1,95 @@
-import { NavLink, Outlet, useLocation } from "react-router"
+import { useEffect, useRef, useState } from "react"
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router"
+import { useAuth } from "../auth/AuthContext"
+import { MODULE_PATHS, roleLabel } from "../auth/moduleAccess"
+import { fetchBusiness } from "../services/settings"
+import type { BusinessProfile } from "../types/settings"
 
-type NavItem = {
-  to: string
-  label: string
-  icon: string[]
-  match: (path: string) => boolean
+const ICONS: Record<string, string[]> = {
+  dashboard: ["M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"],
+  billing: ["M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"],
+  crm: ["M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.5a4 4 0 0 1 0 7.5M22 21v-1a6 6 0 0 0-4-5.6"],
+  complaints: ["M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"],
+  products: ["M3 12l9-9h8v8l-9 9zM16 8h.01"],
+  inward: ["M12 3v12M7 10l5 5 5-5M4 19h16"],
+  analytics: ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
+  simulation: ["M3 3v18h18M7 15l4-4 3 3 6-6"],
+  accounts: ["M4 4h12l4 4v12H4zM16 4v4h4M8 13h8M8 17h5M8 9h4"],
+  settings: [
+    "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  ],
 }
 
-const items: NavItem[] = [
-  {
-    to: "/",
-    label: "Dashboard",
-    icon: ["M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"],
-    match: (path) => path === "/",
-  },
-  {
-    to: "/billing",
-    label: "Billing & Clienteling",
-    icon: ["M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"],
-    match: (path) => path.startsWith("/billing"),
-  },
-  {
-    to: "/crm/enquiries",
-    label: "CRM",
-    icon: ["M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.5a4 4 0 0 1 0 7.5M22 21v-1a6 6 0 0 0-4-5.6"],
-    match: (path) => path.startsWith("/crm"),
-  },
-  {
-    to: "/complaints",
-    label: "Complaints",
-    icon: ["M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"],
-    match: (path) => path.startsWith("/complaints"),
-  },
-  {
-    to: "/products",
-    label: "Products, Price & Schemes",
-    icon: ["M3 12l9-9h8v8l-9 9zM16 8h.01"],
-    match: (path) => path.startsWith("/products"),
-  },
-  {
-    to: "/inward",
-    label: "Inward & Invoices",
-    icon: ["M12 3v12M7 10l5 5 5-5M4 19h16"],
-    match: (path) => path.startsWith("/inward"),
-  },
-  {
-    to: "/analytics",
-    label: "Analytics",
-    icon: ["M4 20V10M10 20V4M16 20v-7M22 20H2"],
-    match: (path) => path.startsWith("/analytics"),
-  },
-  {
-    to: "/simulation",
-    label: "Simulation",
-    icon: ["M3 3v18h18M7 15l4-4 3 3 6-6"],
-    match: (path) => path.startsWith("/simulation"),
-  },
-  {
-    to: "/accounts",
-    label: "Accounts & GST",
-    icon: ["M4 4h12l4 4v12H4zM16 4v4h4M8 13h8M8 17h5M8 9h4"],
-    match: (path) => path.startsWith("/accounts"),
-  },
-  {
-    to: "/setup",
-    label: "Settings",
-    icon: [
-      "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
-      "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
-    ],
-    match: (path) => path.startsWith("/setup"),
-  },
-]
-
 function pageTitle(pathname: string): string {
-  const item = items.find((entry) => entry.match(pathname))
+  const item = MODULE_PATHS.find((entry) => entry.match(pathname))
   return item?.label ?? "Page not found"
+}
+
+function initials(code: string, name: string): string {
+  const fromCode = code.trim().toUpperCase()
+  if (fromCode) {
+    return fromCode.slice(0, 2)
+  }
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase()
+  }
+  return (name.trim().slice(0, 2) || "BN").toUpperCase()
 }
 
 export function AppLayout() {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const { user, logout } = useAuth()
+  const [business, setBusiness] = useState<BusinessProfile | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!user || user.must_change_password) {
+      setBusiness(null)
+      return
+    }
+    if (!user.actions.includes("business")) {
+      setBusiness(null)
+      return
+    }
+    const controller = new AbortController()
+    fetchBusiness()
+      .then((profile) => {
+        if (!controller.signal.aborted) {
+          setBusiness(profile)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setBusiness(null)
+        }
+      })
+    return () => controller.abort()
+  }, [user])
+
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [pathname])
+
+  useEffect(() => {
+    function onDoc(event: MouseEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onDoc)
+    return () => document.removeEventListener("mousedown", onDoc)
+  }, [])
+
+  const modules = user?.modules ?? []
+  const visible = MODULE_PATHS.filter((item) => modules.includes(item.module))
+  const tradeName = business?.trade_name?.trim() || "Black'N'Round"
+  const short = initials(business?.short_code ?? "", tradeName)
+  const canManageUsers = Boolean(user?.actions.includes("staff"))
 
   return (
     <div className="app-shell">
@@ -90,10 +100,10 @@ export function AppLayout() {
           <div className="by">by Bayes Compass</div>
         </div>
         <nav className="nav" aria-label="Main">
-          {items.map((item) => (
-            <NavLink key={item.to} to={item.to} className={item.match(pathname) ? "on" : undefined}>
+          {visible.map((item) => (
+            <NavLink key={item.to} to={item.to} className={item.match(pathname) ? "on" : undefined} end={item.to === "/"}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {item.icon.map((d) => (
+                {(ICONS[item.module] ?? []).map((d) => (
                   <path key={d} d={d} />
                 ))}
               </svg>
@@ -106,16 +116,110 @@ export function AppLayout() {
         <header className="top">
           <h1>{pageTitle(pathname)}</h1>
           <span className="sp" />
-          <div className="dealer">
-            <i>BN</i>
-            <div>
-              <b>Black'N'Round</b>
-              <span>Workshop</span>
+          {user ? (
+            <div className="account" ref={menuRef}>
+              <button
+                type="button"
+                className="dealer"
+                title="Signed in user"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                {business?.logo ? <img className="dealer-logo" src={business.logo} alt="" /> : <i>{short}</i>}
+                <div>
+                  <b>{tradeName}</b>
+                  <span>
+                    {user.name} · {roleLabel(user.role)}
+                  </span>
+                </div>
+                <span className="dealer-caret" aria-hidden="true">
+                  ▾
+                </span>
+              </button>
+              {menuOpen ? (
+                <div className="account-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setProfileOpen(true)
+                    }}
+                  >
+                    My Profile
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      navigate("/change-password")
+                    }}
+                  >
+                    Change Password
+                  </button>
+                  {canManageUsers ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        navigate("/settings?tab=users")
+                      }}
+                    >
+                      User Management
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      void logout().then(() => navigate("/login", { replace: true }))
+                    }}
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              ) : null}
             </div>
-          </div>
+          ) : null}
         </header>
         <Outlet />
       </div>
+      {profileOpen && user ? (
+        <div className="modal">
+          <div className="box" role="dialog" aria-labelledby="profile-title">
+            <div className="row" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="lbl">My profile</div>
+                <h2 id="profile-title" style={{ margin: "2px 0 0", fontFamily: "var(--font-display)" }}>
+                  {user.name}
+                </h2>
+              </div>
+              <span className="sp" />
+              <button className="btn" type="button" onClick={() => setProfileOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="form">
+              <div className="f">
+                <label>Role</label>
+                <input value={roleLabel(user.role)} readOnly />
+              </div>
+              <div className="f">
+                <label>Mobile</label>
+                <input value={user.mobile} readOnly />
+              </div>
+              <div className="f">
+                <label>Workshop</label>
+                <input value={tradeName} readOnly />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

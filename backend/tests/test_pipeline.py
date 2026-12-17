@@ -8,6 +8,7 @@ from app.db.session import SessionLocal
 from app.main import app
 from app.models.crm import CrmSettings, Enquiry, PipelineAccount, PipelineCall
 from app.utils.dates import workshop_today
+from tests.owner_session import ensure_owner_session
 
 client = TestClient(app)
 
@@ -23,6 +24,7 @@ def setup_function() -> None:
         db.commit()
     finally:
         db.close()
+    ensure_owner_session(client)
 
 
 def _account_count() -> int:

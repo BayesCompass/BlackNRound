@@ -4,9 +4,17 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints.buy_ahead import router as buy_ahead_router
+from app.auth.pending import observed_permission
 from app.main import app
+from tests.owner_session import ensure_owner_session
 
 client = TestClient(app)
+
+
+def setup_function() -> None:
+    ensure_owner_session(client)
+
+
 _BACKEND = Path(__file__).resolve().parents[1]
 _NETS = [0, 784, 1900, 2604, 3276, 4224, 4816, 5376, 5904, 6636, 7084, 7500, 8064, 8400]
 _NO_ORDER = (
@@ -337,7 +345,7 @@ def test_a_size_that_sold_three_is_kept() -> None:
 def test_buy_ahead_handler_does_not_open_a_database_session() -> None:
     route = next(item for item in buy_ahead_router.routes if item.path == "/simulation/buy-ahead")
     assert route.methods == {"POST"}
-    assert route.dependant.dependencies == []
+    assert observed_permission(route.dependant) == ("module", "simulation")
     assert set(inspect.signature(route.endpoint).parameters) == {"payload"}
     assert "/api/v1/simulation/buy-ahead" in app.openapi()["paths"]
     for relative in (

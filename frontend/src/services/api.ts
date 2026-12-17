@@ -8,4 +8,5 @@ export const api = axios.create({
   baseURL,
   timeout: 8000,
   headers: { Accept: "application/json" },
+  withCredentials: true,
 })

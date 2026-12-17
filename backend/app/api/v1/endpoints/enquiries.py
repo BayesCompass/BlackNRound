@@ -3,11 +3,12 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import require_module
 from app.db.session import get_db
 from app.schemas.crm import EnquiryCallCreate, EnquiryCreate, EnquiryList, EnquiryRead
 from app.services.crm import CrmError, EnquiryService
 
-router = APIRouter(prefix="/enquiries")
+router = APIRouter(prefix="/enquiries", dependencies=[Depends(require_module("crm"))])
 
 
 def _service(db: Session) -> EnquiryService:

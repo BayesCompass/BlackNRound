@@ -49,7 +49,7 @@ export function StepActions({
             onClick={() =>
               void run("skip", () => skipStep(stepKey), "Step skipped. You can resume it from the progress list.")
             }
-            className="rounded-md border border-[#2f3349] bg-[#242739] px-3 py-2 text-sm font-medium text-[#ebecf4] disabled:opacity-60"
+            className="rounded-md border border-[#e6e8f1] bg-white px-3 py-2 text-sm font-medium text-[#23253a] hover:border-[#f26a1b] hover:text-[#f26a1b] disabled:opacity-60"
           >
             {pending === "skip" ? "Skipping…" : "Skip for now"}
           </button>
@@ -59,7 +59,7 @@ export function StepActions({
             type="button"
             disabled={pending !== null}
             onClick={() => void run("resume", () => resumeStep(stepKey), "Step reopened.")}
-            className="rounded-md border border-[#2f3349] bg-[#242739] px-3 py-2 text-sm font-medium text-[#ebecf4] disabled:opacity-60"
+            className="rounded-md border border-[#e6e8f1] bg-white px-3 py-2 text-sm font-medium text-[#23253a] hover:border-[#f26a1b] hover:text-[#f26a1b] disabled:opacity-60"
           >
             {pending === "resume" ? "Reopening…" : "Resume"}
           </button>

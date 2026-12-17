@@ -1,12 +1,20 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
+import { AuthProvider } from "../auth/AuthContext"
+import { RequireAuth } from "../auth/RequireAuth"
 import { AppLayout } from "../layouts/AppLayout"
+import { ChangePasswordPage } from "../pages/Auth/ChangePasswordPage"
+import { LoginPage } from "../pages/Auth/LoginPage"
 import { CrmLayout } from "../pages/CRM/CrmLayout"
 import { EnquiriesPage } from "../pages/CRM/EnquiriesPage"
 import { PipelinePage } from "../pages/CRM/PipelinePage"
+import { ForbiddenPage } from "../pages/ForbiddenPage"
 import { NotFoundPage } from "../pages/NotFoundPage"
 import { OverviewPage } from "../pages/OverviewPage"
+import { ProductsPage } from "../pages/Products/ProductsPage"
+import { InwardPage } from "../pages/Inward/InwardPage"
 import { SectionPendingPage } from "../pages/SectionPendingPage"
 import { SimulationPage } from "../pages/Simulation/SimulationPage"
+import { SettingsPage } from "../pages/Settings/SettingsPage"
 import { ExpensesPage } from "../pages/Setup/ExpensesPage"
 import { ReviewPage } from "../pages/Setup/ReviewPage"
 import { SetupHomePage } from "../pages/Setup/SetupHomePage"
@@ -15,29 +23,37 @@ import { SetupLayout } from "../pages/Setup/SetupLayout"
 export function AppRoutes() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<AppLayout />}>
-          <Route index element={<OverviewPage />} />
-          <Route path="billing" element={<SectionPendingPage title="Billing & Clienteling" />} />
-          <Route path="complaints" element={<SectionPendingPage title="Complaints" />} />
-          <Route path="products" element={<SectionPendingPage title="Products, Price & Schemes" />} />
-          <Route path="inward" element={<SectionPendingPage title="Inward & Invoices" />} />
-          <Route path="analytics" element={<SectionPendingPage title="Analytics" />} />
-          <Route path="accounts" element={<SectionPendingPage title="Accounts & GST" />} />
-          <Route path="setup" element={<SetupLayout />}>
-            <Route index element={<SetupHomePage />} />
-            <Route path="expenses" element={<ExpensesPage />} />
-            <Route path="review" element={<ReviewPage />} />
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/change-password" element={<ChangePasswordPage />} />
+          <Route element={<RequireAuth />}>
+            <Route element={<AppLayout />}>
+              <Route index element={<OverviewPage />} />
+              <Route path="billing" element={<SectionPendingPage title="Billing & Clienteling" />} />
+              <Route path="complaints" element={<SectionPendingPage title="Complaints" />} />
+              <Route path="products" element={<ProductsPage />} />
+              <Route path="inward" element={<InwardPage />} />
+              <Route path="analytics" element={<SectionPendingPage title="Analytics" />} />
+              <Route path="accounts" element={<SectionPendingPage title="Accounts & GST" />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="setup" element={<SetupLayout />}>
+                <Route index element={<SetupHomePage />} />
+                <Route path="expenses" element={<ExpensesPage />} />
+                <Route path="review" element={<ReviewPage />} />
+              </Route>
+              <Route path="crm" element={<CrmLayout />}>
+                <Route index element={<Navigate to="enquiries" replace />} />
+                <Route path="enquiries" element={<EnquiriesPage />} />
+                <Route path="pipeline" element={<PipelinePage />} />
+              </Route>
+              <Route path="simulation" element={<SimulationPage />} />
+              <Route path="forbidden" element={<ForbiddenPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
           </Route>
-          <Route path="crm" element={<CrmLayout />}>
-            <Route index element={<Navigate to="enquiries" replace />} />
-            <Route path="enquiries" element={<EnquiriesPage />} />
-            <Route path="pipeline" element={<PipelinePage />} />
-          </Route>
-          <Route path="simulation" element={<SimulationPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   )
 }

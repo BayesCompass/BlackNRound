@@ -5,8 +5,10 @@ from sqlalchemy import delete
 
 from app.db.session import SessionLocal
 from app.main import app
+from app.models.access import Location
 from app.models.setup import DealerSetup, OnboardingStep, RecurringExpense
 from app.setup_defaults import DEFAULT_EXPENSES, DEFAULT_STEPS
+from tests.owner_session import ensure_owner_session, release_workshop_people
 
 client = TestClient(app)
 
@@ -14,6 +16,7 @@ client = TestClient(app)
 def _reseed() -> None:
     db = SessionLocal()
     try:
+        release_workshop_people(db)
         db.execute(delete(RecurringExpense))
         db.execute(delete(OnboardingStep))
         db.execute(delete(DealerSetup))
@@ -48,6 +51,16 @@ def _reseed() -> None:
                     sort_order=expense["sort_order"],
                 )
             )
+        db.add(
+            Location(
+                dealer_setup_id=setup.id,
+                code="SHOP",
+                name="Shop",
+                location_type="store",
+                is_main=True,
+                is_active=True,
+            )
+        )
         db.commit()
     finally:
         db.close()
@@ -55,6 +68,7 @@ def _reseed() -> None:
 
 def setup_function() -> None:
     _reseed()
+    ensure_owner_session(client)
 
 
 def _expense(snapshot: dict, code: str) -> dict:

@@ -32,7 +32,7 @@ import {
 const cardClass =
   "rounded-[14px] border border-[#e6e8f1] bg-white p-4 shadow-[0_1px_2px_rgba(22,26,52,0.05),0_6px_20px_rgba(22,26,52,0.05)] sm:p-[18px]"
 const inputClass =
-  "w-full rounded-lg border border-[#e6e8f1] bg-white px-2.5 py-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f26a1b]"
+  "w-full rounded-lg border border-[#e6e8f1] bg-white px-2.5 py-1.5 text-sm text-[#23253a]"
 
 const help = {
   customer_balance: "What customers owe today, before GST. Used once, in month one.",

@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from sqlalchemy import create_engine, text
+
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
 _REPO_ROOT = _BACKEND_ROOT.parent
 
@@ -62,6 +64,25 @@ if _migration.returncode != 0:
         f"pytest could not migrate the isolated database {_TEST_DB}. "
         "Create that database with the same owner as the application database and run the tests again."
     )
+
+# Setup tests replace the workshop row. Locations are removed with it, so the
+# next run would otherwise start without the Shop row the migration inserts.
+_repair = create_engine(os.environ["DATABASE_URL"])
+with _repair.begin() as connection:
+    connection.execute(
+        text(
+            """
+            INSERT INTO locations (dealer_setup_id, code, name, location_type, is_main, is_active)
+            SELECT id, 'SHOP', 'Shop', 'store', true, true
+            FROM dealer_setups
+            WHERE NOT EXISTS (
+                SELECT 1 FROM locations AS existing
+                WHERE existing.dealer_setup_id = dealer_setups.id AND existing.code = 'SHOP'
+            )
+            """
+        )
+    )
+_repair.dispose()
 
 
 def pytest_report_header(config: object) -> str:
