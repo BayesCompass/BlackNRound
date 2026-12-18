@@ -1,13 +1,15 @@
 import { Children, isValidElement, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
-import { addExpense, fetchInward, postInvoice, recordCreditNote, recordPayment } from "../../services/inward"
+import { PAYMENT_METHODS } from "../../paymentMethods"
+import { addExpense, fetchInward, postInvoice, recordCreditNote, recordPayment, uploadInvoice } from "../../services/inward"
+import type { OrderLine, PurchaseOrder } from "../../services/orders"
 import type { DraftLine, ExpectedNote, InvoiceFilter, InvoiceItem, InwardBoard, InwardTab, ProductOption } from "../../types/inward"
+import { OrderManagement } from "./OrderManagement"
 import { errorMessage } from "../../utils/errors"
 import { rupees } from "../Products/productsView"
 import {
   ADD_SUPPLIER_NOTICE,
-  FILE_NOTICE,
   NEW_SKU_TOAST,
   addDays,
   blankLine,
@@ -24,6 +26,7 @@ const TABS: { id: InwardTab; label: string }[] = [
   { id: "inv", label: "Purchase invoices" },
   { id: "cn", label: "Credit notes" },
   { id: "new", label: "New inward" },
+  { id: "orders", label: "Order management" },
 ]
 const FILTERS: { id: InvoiceFilter; label: string }[] = [
   { id: "open", label: "Open" },
@@ -32,14 +35,20 @@ const FILTERS: { id: InvoiceFilter; label: string }[] = [
   { id: "Paid", label: "Paid" },
   { id: "all", label: "All" },
 ]
-const MODES = ["Cash", "UPI", "Card", "Bank transfer", "Cheque"]
+const MODES = PAYMENT_METHODS
 
 export function InwardPage() {
   useDocumentTitle("Inward & Invoices")
   const [board, setBoard] = useState<InwardBoard | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [denied, setDenied] = useState(false)
-  const [tab, setTab] = useState<InwardTab>("inv")
+  const [searchParams] = useSearchParams()
+  const requestedTab = searchParams.get("tab")
+  const [tab, setTab] = useState<InwardTab>(
+    requestedTab === "cn" || requestedTab === "new" || requestedTab === "orders" ? requestedTab : "inv",
+  )
+  const [purchaseOrderId, setPurchaseOrderId] = useState<number | null>(null)
+  const [creditAll, setCreditAll] = useState(false)
   const [filter, setFilter] = useState<InvoiceFilter>("open")
   const [toast, setToast] = useState<string | null>(null)
   const [drafting, setDrafting] = useState(false)
@@ -47,6 +56,16 @@ export function InwardPage() {
   const [invoiceNumber, setInvoiceNumber] = useState("")
   const [invoiceDate, setInvoiceDate] = useState(todayIso)
   const [paidNow, setPaidNow] = useState(false)
+  const [dueDate, setDueDate] = useState("")
+  const [documentId, setDocumentId] = useState<number | null>(null)
+  const [readNote, setReadNote] = useState("")
+  const [extractedGstin, setExtractedGstin] = useState("")
+  const [extractedSupplier, setExtractedSupplier] = useState("")
+  const [purchaseOrderRef, setPurchaseOrderRef] = useState("")
+  const [orderLines, setOrderLines] = useState<{ id: number; product_id: number; outstanding: number }[]>([])
+  const [paidNote, setPaidNote] = useState("")
+  const [lowFields, setLowFields] = useState<string[]>([])
+  const [postKey, setPostKey] = useState("")
   const [lines, setLines] = useState<DraftLine[]>([])
   const [payment, setPayment] = useState<InvoiceItem | null>(null)
   const [payAmount, setPayAmount] = useState("")
@@ -111,8 +130,86 @@ export function InwardPage() {
 
   function startDraft() {
     const locationId = board?.locations[0] ? String(board.locations[0].id) : ""
+    setPurchaseOrderId(null)
+    setDocumentId(null)
+    setReadNote("")
+    setExtractedGstin("")
+    setExtractedSupplier("")
+    setPurchaseOrderRef("")
+    setOrderLines([])
+    setPaidNote("")
+    setLowFields([])
+    setDueDate("")
+    setPostKey(`inward-${Date.now()}`)
     setDrafting(true)
     setLines([blankLine(locationId)])
+    setTab("new")
+  }
+
+  async function readInvoice(file: File) {
+    try {
+      const extracted = await uploadInvoice(file)
+      const locationId = board?.locations[0] ? String(board.locations[0].id) : ""
+      setDocumentId(extracted.document_id)
+      setReadNote(extracted.message)
+      setExtractedGstin(extracted.supplier_gstin || "")
+      setExtractedSupplier(extracted.supplier_name || "")
+      setPurchaseOrderRef(extracted.purchase_order || "")
+      setOrderLines(extracted.purchase_order_lines || [])
+      setPaidNote(
+        extracted.amount_paid != null || extracted.outstanding != null
+          ? `On the file: paid ${extracted.amount_paid ?? "—"}, outstanding ${extracted.outstanding ?? "—"}.`
+          : "",
+      )
+      setLowFields(extracted.low_confidence)
+      setSupplierId(extracted.supplier_id ? String(extracted.supplier_id) : "")
+      setInvoiceNumber(extracted.invoice_number || "")
+      if (extracted.invoice_date) setInvoiceDate(extracted.invoice_date)
+      setDueDate(extracted.due_date || "")
+      setPostKey(`inward-${extracted.document_id}`)
+      setPurchaseOrderId(extracted.purchase_order_id)
+      setLines(
+        (extracted.lines.length ? extracted.lines : [{ description: "", product_id: null, quantity: null, rate: null, hsn: "", match: "unmatched", gst_rate: null, discount_percent: null }]).map((line, index) => {
+          const orderLine = (extracted.purchase_order_lines || []).find((row) => row.product_id === line.product_id)
+          return {
+            ...blankLine(locationId),
+            key: `read-${index}`,
+            description: line.description,
+            productId: line.product_id ? String(line.product_id) : "",
+            quantity: line.quantity ? String(line.quantity) : "",
+            rate: line.rate ? String(line.rate) : "",
+            trade: line.discount_percent != null ? String(line.discount_percent) : "0",
+            hsn: line.hsn || "",
+            gstRate: line.gst_rate != null ? String(line.gst_rate) : "",
+            match: line.match || (line.product_id ? "matched" : "unmatched"),
+            purchaseOrderLineId: orderLine ? String(orderLine.id) : undefined,
+          }
+        }),
+      )
+      setDrafting(true)
+      setTab("new")
+      if (extracted.low_confidence.length) {
+        setToast(`Check these before posting: ${extracted.low_confidence.join(", ")}`)
+      }
+    } catch (error: unknown) {
+      setToast(errorMessage(error, "The invoice file could not be read."))
+    }
+  }
+
+  function receiveOrder(order: PurchaseOrder, orderLines: OrderLine[]) {
+    const locationId = board?.locations[0] ? String(board.locations[0].id) : ""
+    setSupplierId(String(order.supplier_id))
+    setPurchaseOrderId(order.id)
+    setInvoiceNumber("")
+    setDrafting(true)
+    setLines(orderLines.map((line) => ({
+      ...blankLine(locationId),
+      description: `${line.brand_name} ${line.pattern} ${line.size}`,
+      productId: String(line.product_id),
+      quantity: String(line.outstanding ?? line.quantity),
+      rate: String(line.unit_cost ?? ""),
+      purchaseOrderLineId: String(line.id),
+    })))
     setTab("new")
   }
 
@@ -131,6 +228,10 @@ export function InwardPage() {
         invoice_number: invoiceNumber,
         invoice_date: invoiceDate,
         paid_now: paidNow,
+        purchase_order_id: purchaseOrderId,
+        due_date: dueDate || null,
+        document_id: documentId,
+        idempotency_key: postKey,
         lines: lines.map((line) => ({
           product_id: Number(line.productId),
           description: line.description,
@@ -139,12 +240,18 @@ export function InwardPage() {
           trade_percent: Number(line.trade || 0),
           dot: line.dot,
           location_id: Number(line.locationId),
+          purchase_order_line_id: line.purchaseOrderLineId
+            ? Number(line.purchaseOrderLineId)
+            : orderLines.find((row) => String(row.product_id) === line.productId)?.id ?? null,
+          hsn: line.hsn || "",
+          gst_rate: line.gstRate ? Number(line.gstRate) : null,
         })),
       })
       apply(next)
       setDrafting(false)
       setInvoiceNumber("")
       setPaidNow(false)
+      setPurchaseOrderId(null)
       setLines([])
       setTab("inv")
       setFilter("open")
@@ -233,6 +340,8 @@ export function InwardPage() {
           {tab === "cn" ? (
             <CreditNotes
               board={board}
+              showAll={creditAll}
+              onShowAll={() => setCreditAll((current) => !current)}
               onReceive={(row) => {
                 setCredit({ ...row })
                 setCreditRef("")
@@ -260,6 +369,7 @@ export function InwardPage() {
               }}
             />
           ) : null}
+          {tab === "orders" ? <OrderManagement onReceive={receiveOrder} onNotice={setToast} /> : null}
           {tab === "new" ? (
             drafting ? (
               <DraftForm
@@ -267,6 +377,14 @@ export function InwardPage() {
                 supplierId={supplierId}
                 invoiceNumber={invoiceNumber}
                 invoiceDate={invoiceDate}
+                dueDate={dueDate}
+                readNote={readNote}
+                documentId={documentId}
+                extractedGstin={extractedGstin}
+                extractedSupplier={extractedSupplier}
+                purchaseOrderRef={purchaseOrderRef}
+                paidNote={paidNote}
+                lowFields={lowFields}
                 paidNow={paidNow}
                 lines={lines}
                 choices={choices}
@@ -281,6 +399,7 @@ export function InwardPage() {
                 }}
                 onNumber={setInvoiceNumber}
                 onDate={setInvoiceDate}
+                onDue={setDueDate}
                 onPaid={setPaidNow}
                 onLine={updateLine}
                 onAddLine={() => setLines((current) => [...current, blankLine(board.locations[0] ? String(board.locations[0].id) : "")])}
@@ -296,17 +415,18 @@ export function InwardPage() {
               <div className="card">
                 <h3>New inward</h3>
                 <div className="drop">
-                  <div>Upload the supplier invoice (PDF or photo). It is not read automatically. Check each line, pick where the stock goes, then post.</div>
+                  <div>Upload the supplier invoice (PDF or photo). It is read into a form. You check each line, pick where the stock goes, then post.</div>
                   <div className="row" style={{ justifyContent: "center" }}>
                     <label className="btn pri">
                       Upload invoice
                       <input
                         type="file"
-                        accept=".pdf,image/*"
+                        accept=".pdf,.jpg,.jpeg,.png,image/jpeg,image/png,application/pdf"
                         hidden
-                        onChange={() => {
-                          setToast(FILE_NOTICE)
-                          startDraft()
+                        onChange={(event) => {
+                          const file = event.target.files?.[0]
+                          event.target.value = ""
+                          if (file) void readInvoice(file)
                         }}
                       />
                     </label>
@@ -410,6 +530,16 @@ function InvoiceList({
   onPay: (invoice: InvoiceItem) => void
 }) {
   const rows = filterInvoices(board.invoices, filter)
+  const matching = board.invoices.filter((invoice) => {
+    if (filter === "all") return true
+    if (filter === "open") return invoice.status !== "Paid"
+    return invoice.status === filter
+  })
+  const balances = new Map<string, number>()
+  for (const invoice of board.invoices) {
+    if (invoice.status === "Paid") continue
+    balances.set(invoice.supplier_name, (balances.get(invoice.supplier_name) ?? 0) + invoice.balance)
+  }
   return (
     <>
       <div className="kpis">
@@ -464,18 +594,30 @@ function InvoiceList({
             </tbody>
           </table>
         </div>
-        {board.invoices.length > 50 ? <p className="note">Showing 50.</p> : null}
+        {matching.length > 50 ? <p className="note">Showing 50 of {matching.length}.</p> : null}
       </div>
+      {balances.size ? (
+        <div className="card">
+          <h3>Supplier balances</h3>
+          {[...balances.entries()].map(([name, amount]) => (
+            <div key={name} className="row"><span>{name}</span><span className="sp" /><b>{rupees(amount)}</b></div>
+          ))}
+        </div>
+      ) : null}
     </>
   )
 }
 
 function CreditNotes({
   board,
+  showAll,
+  onShowAll,
   onReceive,
   onAdd,
 }: {
   board: InwardBoard
+  showAll: boolean
+  onShowAll: () => void
   onReceive: (row: ExpectedNote) => void
   onAdd: () => void
 }) {
@@ -486,7 +628,7 @@ function CreditNotes({
   return (
     <>
       <div className="row" style={{ marginBottom: 14 }}>
-        <span className="note">Credit notes brands and distributors send us. They go to Tally as Debit Notes.</span>
+        <span className="note">Credit notes brands and distributors send us: cash discounts, scheme payouts, price drops, rate differences, claims. They go to Tally as Debit Notes.</span>
         <span className="sp" />
         <button className="btn pri" type="button" onClick={onAdd}>+ Credit note</button>
       </div>
@@ -516,6 +658,7 @@ function CreditNotes({
           </table>
         </div>
       </div>
+      <ReceivedByReason board={board} />
       <div className="card">
         <h3>Credit notes received</h3>
         <div className="tw">
@@ -524,7 +667,7 @@ function CreditNotes({
               <tr><th>Date</th><th>Brand note no.</th><th>Supplier</th><th>Reason</th><th>Against</th><th className="n">Taxable</th><th className="n">GST</th><th className="n">Amount</th><th>Used as</th></tr>
             </thead>
             <tbody>
-              {board.credit_notes.slice(0, 12).map((row) => (
+              {(showAll ? board.credit_notes : board.credit_notes.slice(0, 12)).map((row) => (
                 <tr key={row.id}>
                   <td>{formatDay(row.note_date)}</td>
                   <td>{row.reference}</td>
@@ -541,8 +684,47 @@ function CreditNotes({
             </tbody>
           </table>
         </div>
+        {board.credit_notes.length > 12 ? (
+          <button className="btn ghost sm" type="button" onClick={onShowAll} style={{ marginTop: 8 }}>
+            {showAll ? "Show fewer" : `Show all ${board.credit_notes.length}`}
+          </button>
+        ) : null}
       </div>
     </>
+  )
+}
+
+function ReceivedByReason({ board }: { board: InwardBoard }) {
+  const byReason = new Map<string, number>()
+  for (const note of board.credit_notes) {
+    byReason.set(note.reason, (byReason.get(note.reason) ?? 0) + note.amount)
+  }
+  const reasons = [...byReason.entries()].sort((left, right) => right[1] - left[1])
+  const late = board.expected.filter((row) => row.late_days > 0)
+  const lateByBrand = new Map<string, number>()
+  for (const row of late) {
+    lateByBrand.set(row.brand_name, (lateByBrand.get(row.brand_name) ?? 0) + row.amount)
+  }
+  const slowest = [...lateByBrand.entries()].sort((left, right) => right[1] - left[1])[0]
+  const toCome = board.expected.reduce((sum, row) => sum + row.amount, 0)
+  const lateAmount = late.reduce((sum, row) => sum + row.amount, 0)
+  const peak = reasons[0]?.[1] ?? 0
+  return (
+    <div className="card">
+      <h3>Received by reason</h3>
+      {reasons.length === 0 ? <p className="note">No credit notes received yet.</p> : reasons.map(([reason, amount]) => (
+        <div key={reason} className="row" style={{ gap: 8, marginBottom: 6 }}>
+          <span style={{ width: 180 }}>{reason}</span>
+          <span style={{ flex: 1, background: "var(--surface2)", height: 8 }}>
+            <span style={{ display: "block", width: `${peak ? (amount / peak) * 100 : 0}%`, height: 8, background: "var(--accent)" }} />
+          </span>
+          <b>{rupees(amount)}</b>
+        </div>
+      ))}
+      <p className="note">How much do brands still owe us? {rupees(toCome)} in {board.expected.length} credit notes; {rupees(lateAmount)} of it is late.</p>
+      <p className="note">Which brand is slowest? {slowest ? `${slowest[0]}: ${rupees(slowest[1])} late.` : "No brand is late."}</p>
+      <p className="note">Is credit sitting unused? {rupees(board.kept_on_account)} is kept on account. Deduct it from the next supplier payment.</p>
+    </div>
   )
 }
 
@@ -551,6 +733,14 @@ function DraftForm(props: {
   supplierId: string
   invoiceNumber: string
   invoiceDate: string
+  dueDate: string
+  readNote: string
+  documentId: number | null
+  extractedGstin: string
+  extractedSupplier: string
+  purchaseOrderRef: string
+  paidNote: string
+  lowFields: string[]
   paidNow: boolean
   lines: DraftLine[]
   choices: ProductOption[]
@@ -559,6 +749,7 @@ function DraftForm(props: {
   onSupplier: (value: string) => void
   onNumber: (value: string) => void
   onDate: (value: string) => void
+  onDue: (value: string) => void
   onPaid: (value: boolean) => void
   onLine: (key: string, patch: Partial<DraftLine>) => void
   onAddLine: () => void
@@ -572,7 +763,7 @@ function DraftForm(props: {
   const due = addDays(props.invoiceDate, credit)
   return (
     <div className="card">
-      <h3>Check and post <small>entered in the shop</small><span className="sp" /><button className="btn ghost sm" type="button" onClick={props.onDiscard}>Discard</button></h3>
+      <h3>Check and post <small>{props.readNote || "entered in the shop"}</small><span className="sp" /><button className="btn ghost sm" type="button" onClick={props.onDiscard}>Discard</button></h3>
       <div className="form">
         <Field label="Supplier" wide>
           <select id="iw-sup" value={props.supplierId} onChange={(event) => props.onSupplier(event.target.value)}>
@@ -584,9 +775,19 @@ function DraftForm(props: {
         </Field>
         <Field label="Invoice no."><input id="iw-no" value={props.invoiceNumber} onChange={(event) => props.onNumber(event.target.value)} /></Field>
         <Field label="Date"><input id="iw-date" type="date" value={props.invoiceDate} onChange={(event) => props.onDate(event.target.value)} /></Field>
-        <Field label="Supplier GSTIN"><input id="iw-gst" value={supplier?.gstin ?? ""} readOnly /></Field>
+        <Field label="Due date"><input id="iw-due" type="date" value={props.dueDate} onChange={(event) => props.onDue(event.target.value)} /></Field>
+        <Field label="Supplier GSTIN"><input id="iw-gst" value={supplier?.gstin || props.extractedGstin} readOnly /></Field>
         <Field label="Credit days"><input value={credit} readOnly /></Field>
+        {props.extractedSupplier ? <Field label="Name on invoice"><input value={props.extractedSupplier} readOnly /></Field> : null}
+        {props.purchaseOrderRef ? <Field label="Purchase order on invoice"><input value={props.purchaseOrderRef} readOnly /></Field> : null}
       </div>
+      {props.documentId ? <p className="note"><a href={`/api/v1/inward/documents/${props.documentId}/file`}>Open uploaded invoice</a></p> : null}
+      {props.extractedGstin && supplier && supplier.gstin && supplier.gstin !== props.extractedGstin ? (
+        <p className="note">The GSTIN on the invoice is {props.extractedGstin}. The selected supplier is {supplier.gstin}.</p>
+      ) : null}
+      {!props.supplierId && props.extractedGstin ? <p className="note">No supplier matched GSTIN {props.extractedGstin}. Choose the supplier.</p> : null}
+      {props.lowFields.length ? <p className="note">Check these fields: {props.lowFields.join(", ")}.</p> : null}
+      {props.paidNote ? <p className="note">{props.paidNote}</p> : null}
       <div className="row" style={{ gap: 10, marginTop: 10 }}>
         <span className="note">Paid to supplier?</span>
         <div className="seg">
@@ -599,7 +800,7 @@ function DraftForm(props: {
           <thead>
             <tr>
               <th>As on invoice</th><th>Our SKU</th><th className="n">Qty</th><th className="n">Rate</th>
-              <th className="n">Trade %</th><th>DOT</th><th>Put stock in</th><th>Check</th><th></th>
+              <th className="n">Trade %</th><th>HSN</th><th className="n">GST %</th><th>DOT</th><th>Put stock in</th><th>Check</th><th></th>
             </tr>
           </thead>
           <tbody>
@@ -637,13 +838,15 @@ function DraftForm(props: {
                   <td><input className="cell n" aria-label="Qty" value={line.quantity} onChange={(event) => props.onLine(line.key, { quantity: event.target.value })} /></td>
                   <td><input className="cell n" aria-label="Rate" value={line.rate} onChange={(event) => props.onLine(line.key, { rate: event.target.value })} /></td>
                   <td><input className="cell n" aria-label="Trade percent" value={line.trade} onChange={(event) => props.onLine(line.key, { trade: event.target.value })} /></td>
+                  <td><input className="cell" aria-label="HSN" value={line.hsn ?? ""} onChange={(event) => props.onLine(line.key, { hsn: event.target.value })} /></td>
+                  <td><input className="cell n" aria-label="GST rate" value={line.gstRate ?? ""} placeholder={product ? String(product.gst_rate) : ""} onChange={(event) => props.onLine(line.key, { gstRate: event.target.value })} /></td>
                   <td><input className="cell" aria-label="DOT" placeholder="38/26" value={line.dot} onChange={(event) => props.onLine(line.key, { dot: event.target.value })} /></td>
                   <td>
                     <select className="cell" aria-label="Put stock in" value={line.locationId} onChange={(event) => props.onLine(line.key, { locationId: event.target.value })}>
                       {props.board.locations.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
                     </select>
                   </td>
-                  <td><span className={`pill p-${check.tone}`}>{check.label}</span></td>
+                  <td><span className={`pill p-${line.productId ? check.tone : "red"}`}>{line.productId ? check.label : "Unmatched"}</span></td>
                   <td>{props.lines.length > 1 ? <button className="btn ghost sm" type="button" onClick={() => props.onRemove(line.key)}>Remove</button> : null}</td>
                 </tr>
               )
@@ -667,15 +870,20 @@ function DraftForm(props: {
 function previewTotals(lines: DraftLine[], products: ProductOption[], interstate: boolean) {
   const parts = lines.map((line) => {
     const product = products.find((row) => String(row.id) === line.productId)
+    const reviewed = Number(line.gstRate || 0)
     return {
-      rate: product?.gst_rate ?? 0,
+      rate: reviewed || product?.gst_rate || 0,
       taxable: lineTaxable(Number(line.quantity || 0), Number(line.rate || 0), Number(line.trade || 0)),
     }
   })
   const rows = taxRows(parts)
   const taxable = parts.reduce((sum, part) => sum + part.taxable, 0)
   const gst = rows.reduce((sum, row) => sum + row.gst, 0)
-  const label = rows.map((row) => `${interstate ? "IGST" : "GST"} ${row.rate}% ${rupees(row.gst)}`).join(" · ") || "GST ₹0"
+  const label = rows.map((row) => {
+    if (interstate) return `IGST ${row.rate}% ${rupees(row.gst)}`
+    const half = Math.round((row.gst / 2) * 100) / 100
+    return `CGST ${rupees(half)} · SGST ${rupees(row.gst - half)}`
+  }).join(" · ") || "GST ₹0"
   return { taxable, gst, total: taxable + gst, label }
 }
 

@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.setup import DealerSetup, OnboardingStep, RecurringExpense
@@ -34,8 +34,21 @@ class SetupRepository:
         )
         return list(self.db.scalars(statement))
 
-    def get_expense(self, expense_id: int) -> RecurringExpense | None:
-        return self.db.get(RecurringExpense, expense_id)
+    def get_expense(self, expense_id: int, dealer_setup_id: int) -> RecurringExpense | None:
+        statement = select(RecurringExpense).where(
+            RecurringExpense.id == expense_id,
+            RecurringExpense.dealer_setup_id == dealer_setup_id,
+        )
+        return self.db.scalar(statement)
+
+    def expense_name_taken(self, dealer_setup_id: int, name: str, ignore_id: int | None = None) -> bool:
+        statement = select(RecurringExpense.id).where(
+            RecurringExpense.dealer_setup_id == dealer_setup_id,
+            func.lower(RecurringExpense.name) == name.strip().lower(),
+        )
+        if ignore_id is not None:
+            statement = statement.where(RecurringExpense.id != ignore_id)
+        return self.db.scalar(statement) is not None
 
     def next_sort_order(self, dealer_setup_id: int) -> int:
         statement = select(RecurringExpense.sort_order).where(RecurringExpense.dealer_setup_id == dealer_setup_id)

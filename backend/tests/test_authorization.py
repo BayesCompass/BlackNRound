@@ -128,12 +128,19 @@ def test_each_role_is_limited_to_the_approved_routes(staff: dict[str, str]) -> N
     client = TestClient(app)
     _as(client, staff["owner"])
     assert client.get("/api/v1/setup").status_code == 200
+    assert client.get("/api/v1/dashboard").status_code == 200
     assert client.get("/api/v1/enquiries").status_code == 200
     assert client.get("/api/v1/pipeline").status_code == 200
     assert client.post("/api/v1/simulation/forecast", json={}).status_code == 422
     assert client.post("/api/v1/simulation/buy-ahead", json={}).status_code == 422
 
     _as(client, staff["manager"])
+    manager_dash = client.get("/api/v1/dashboard")
+    assert manager_dash.status_code == 200
+    assert manager_dash.json()["setup"] is None
+    manager_me = client.get("/api/v1/auth/me").json()
+    assert "trade_name" in manager_me
+    assert "gstin" not in manager_me
     assert client.get("/api/v1/setup").status_code == 200
     assert "expenses" in client.get("/api/v1/setup").json()
     assert client.get("/api/v1/enquiries").status_code == 200
@@ -146,6 +153,7 @@ def test_each_role_is_limited_to_the_approved_routes(staff: dict[str, str]) -> N
     _as(client, staff["counter"])
     assert client.get("/api/v1/enquiries").status_code == 200
     assert client.get("/api/v1/pipeline").status_code == 200
+    assert client.get("/api/v1/dashboard").status_code == 403
     for method, path in (
         ("GET", "/api/v1/setup"),
         ("PATCH", "/api/v1/setup/expenses/1"),
@@ -157,6 +165,7 @@ def test_each_role_is_limited_to_the_approved_routes(staff: dict[str, str]) -> N
         assert response.json()["detail"] == "You can't open this."
 
     _as(client, staff["accounts"])
+    assert client.get("/api/v1/dashboard").status_code == 403
     for method, path in (
         ("GET", "/api/v1/enquiries"),
         ("GET", "/api/v1/pipeline"),
@@ -296,6 +305,13 @@ def test_location_helper_honours_assignment_and_active_rows(staff: dict[str, str
     try:
         dealer_id = db.scalar(select(DealerSetup.id))
         shop = db.query(Location).filter(Location.code == "SHOP", Location.dealer_setup_id == dealer_id).one()
+        active_before = {
+            row.id
+            for row in db.query(Location).filter(
+                Location.dealer_setup_id == dealer_id,
+                Location.is_active.is_(True),
+            )
+        }
         yard = Location(
             dealer_setup_id=dealer_id,
             code="AUTH-YARD",
@@ -329,7 +345,7 @@ def test_location_helper_honours_assignment_and_active_rows(staff: dict[str, str
         db.flush()
         db.add(UserLocation(user_id=limited.id, location_id=shop.id))
         db.flush()
-        assert set(visible_location_ids(db, owner)) == {shop.id, yard.id}
+        assert set(visible_location_ids(db, owner)) == active_before | {yard.id}
         assert visible_location_ids(db, limited) == [shop.id]
         assert assert_location(db, owner, shop.id).id == shop.id
         assert assert_location(db, limited, shop.id).id == shop.id
@@ -340,7 +356,7 @@ def test_location_helper_honours_assignment_and_active_rows(staff: dict[str, str
             assert_location(db, owner, 999999)
         yard.is_active = False
         db.flush()
-        assert visible_location_ids(db, owner) == [shop.id]
+        assert set(visible_location_ids(db, owner)) == active_before
         with pytest.raises(AuthFailure):
             assert_location(db, owner, yard.id)
         limited.must_change_password = True

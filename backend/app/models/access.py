@@ -53,6 +53,20 @@ ACTIVITY_ACTIONS = (
     "inward.payment_recorded",
     "inward.credit_note_recorded",
     "inward.expense_added",
+    "billing.posted",
+    "billing.lost_sale",
+    "complaint.created",
+    "complaint.updated",
+    "opening.posted",
+    "purchase_order.created",
+    "purchase_order.updated",
+    "purchase_order.payment",
+    "sales_order.created",
+    "sales_order.updated",
+    "sales_order.payment",
+    "sales_order.emailed",
+    "sales_order.billed",
+    "billing.rules_updated",
 )
 
 

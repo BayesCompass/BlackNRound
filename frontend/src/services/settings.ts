@@ -1,6 +1,7 @@
 import type {
   ActivityItem,
   BusinessProfile,
+  BillingRules,
   DiscountLimits,
   SessionUser,
   StaffMember,
@@ -127,6 +128,28 @@ export async function createStaff(body: Record<string, unknown>): Promise<StaffM
 
 export async function updateStaff(id: number, body: Record<string, unknown>): Promise<StaffMember> {
   const response = await api.patch<StaffMember>(`/users/${id}`, body)
+  return response.data
+}
+
+export async function resetStaffPassword(id: number): Promise<StaffMember> {
+  const response = await api.post<StaffMember>(`/users/${id}/reset-password`)
+  return response.data
+}
+
+export async function fetchBillingRules(): Promise<BillingRules> {
+  const response = await api.get<BillingRules>("/settings/billing-rules")
+  return response.data
+}
+
+export async function saveBillingRules(body: {
+  bill_prefix: string
+  next_bill_number: number
+  bill_footer: string
+  owner_percent: string
+  manager_percent: string
+  counter_percent: string
+}): Promise<BillingRules> {
+  const response = await api.put<BillingRules>("/settings/billing-rules", body)
   return response.data
 }
 

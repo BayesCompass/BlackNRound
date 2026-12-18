@@ -2,6 +2,8 @@
 
 from datetime import date, timedelta
 
+from app.utils.dates import workshop_today
+
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
@@ -9,6 +11,7 @@ from app.auth.passwords import hash_password
 from app.db.session import SessionLocal
 from app.main import app
 from app.models.access import ActivityLog, User, UserLocation, UserSession
+from tests.invoice_cleanup import drop_invoice_documents
 from app.models.products import (
     BrandDiscount,
     CatalogueBrand,
@@ -21,6 +24,7 @@ from app.models.products import (
     ServicePrice,
     TyreSize,
 )
+from app.models.settings import Supplier
 from app.models.setup import DealerSetup
 from app.services.product_cost import landing_cost
 
@@ -36,19 +40,55 @@ def _reset() -> None:
     db = SessionLocal()
     try:
         ids = [row.id for row in db.query(User).filter(User.mobile.in_(_MOBILES)).all()]
+        present = {
+            row[0]
+            for row in db.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
+        }
+        for table in (
+            "sales_order_emails",
+            "sales_order_events",
+            "sales_order_payments",
+            "sales_order_lines",
+            "sales_orders",
+            "complaint_events",
+            "complaints",
+            "lost_sales",
+            "customer_payments",
+            "sales_bill_services",
+            "sales_bill_lines",
+            "sales_bills",
+            "vehicles",
+            "customers",
+        ):
+            if table in present:
+                db.execute(text(f"DELETE FROM {table}"))
         for table in (
             "stock_movements",
             "stock_lots",
             "supplier_payments",
             "supplier_credit_notes",
             "purchase_lines",
+        ):
+            if table in present:
+                db.execute(text(f"DELETE FROM {table}"))
+        drop_invoice_documents(db, present)
+        for table in (
             "purchase_invoices",
             "cash_expenses",
+            "purchase_order_events",
+            "purchase_order_payments",
+            "purchase_order_lines",
+            "purchase_orders",
+            "opening_stock_submissions",
+            "order_sequences",
         ):
-            db.execute(text(f"DELETE FROM {table}"))
+            if table in present:
+                db.execute(text(f"DELETE FROM {table}"))
         db.execute(text("ALTER TABLE users DISABLE TRIGGER USER"))
         db.query(GstRateHistory).delete(synchronize_session=False)
         db.query(BrandDiscount).delete(synchronize_session=False)
+        if "price_version_lines" in present:
+            db.execute(text("DELETE FROM price_version_lines"))
         db.query(Product).delete(synchronize_session=False)
         db.query(PriceVersion).delete(synchronize_session=False)
         db.query(Scheme).delete(synchronize_session=False)
@@ -57,6 +97,9 @@ def _reset() -> None:
         db.query(TyreSize).delete(synchronize_session=False)
         db.query(CatalogueBrand).delete(synchronize_session=False)
         db.query(GstCategory).delete(synchronize_session=False)
+        db.query(Supplier).filter(Supplier.name.in_(("Products Depot", "Scheme payout depot"))).delete(
+            synchronize_session=False
+        )
         if ids:
             db.query(ActivityLog).filter(
                 (ActivityLog.actor_user_id.in_(ids)) | (ActivityLog.subject_user_id.in_(ids))
@@ -161,7 +204,11 @@ def test_catalogue_starts_without_sample_tyres() -> None:
         body = loaded.json()
         assert body["products"] == []
         assert body["schemes"] == []
-        assert len(body["brands"]) == 8
+        assert len(body["brands"]) == 10
+        assert {row["code"] for row in body["brands"]} >= {"MIC", "HK"}
+        car = next(row for row in body["gst"] if row["code"] == "car")
+        assert car["hsn"] == "40111010"
+        assert car["rate"] == 18
         assert len(body["gst"]) == 10
         assert body["see_cost"] is True
         assert body["can_change_prices"] is True
@@ -186,7 +233,7 @@ def test_create_edit_persist_and_reject_duplicates() -> None:
         assert missing.json()["detail"] == "Fill in pattern, load index and the three prices."
         zero = owner.post("/api/v1/products", json=_product_body(invoice=0))
         assert zero.status_code == 422
-        assert zero.json()["detail"] == "Fill in pattern, load index and the three prices."
+        assert zero.json()["detail"] == "Enter a price above 0."
         service = owner.post("/api/v1/products", json=_product_body(gst_code="svc"))
         assert service.status_code == 422
         assert "own lines" in service.json()["detail"]
@@ -319,7 +366,9 @@ def test_roles_hide_cost_and_split_gst_from_prices() -> None:
         assert "incentive" not in product
         assert "cost" not in product
         assert product["selling"] == 6500
-        assert product["mrp_incl"] == round(7000 * 1.18)
+        assert product.get("mrp") is None
+        assert product.get("mrp_incl") is None
+        assert product["rsp_incl"] == round(7000 * 1.18)
         refused = accounts.post("/api/v1/products", json=_product_body(pattern="Other"))
         assert refused.status_code == 403
         priced = accounts.patch(f"/api/v1/products/{created.json()['products'][0]['id']}/prices", json={"selling": 1})
@@ -339,4 +388,367 @@ def test_roles_hide_cost_and_split_gst_from_prices() -> None:
         assert counter.get("/api/v1/products/catalogue").status_code == 403
         assert counter.post("/api/v1/products", json=_product_body(pattern="Blocked")).status_code == 403
     finally:
+        _reset()
+
+
+def test_saved_price_list_keeps_the_previous_prices_for_comparison() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    accounts = _client("accounts", _ACCOUNTS)
+    try:
+        created = owner.post("/api/v1/products", json=_product_body())
+        assert created.status_code == 201, created.text
+        product_id = created.json()["products"][0]["id"]
+        assert created.json()["price_changes"] == []
+        refused = accounts.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": "2026-12-18",
+                "file_name": "mrf.csv",
+                "rows": [{"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600}],
+            },
+        )
+        assert refused.status_code == 403
+        empty = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={"effective_on": "2026-12-18", "file_name": "mrf.csv", "rows": []},
+        )
+        assert empty.status_code == 422
+        saved = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": "2026-12-18",
+                "file_name": "mrf.csv",
+                "rows": [{"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600}],
+            },
+        )
+        assert saved.status_code == 201, saved.text
+        body = saved.json()
+        product = body["products"][0]
+        assert product["invoice"] == 5200
+        assert product["rsp"] == 7200
+        assert product["selling"] == 6600
+        versions = [row for row in body["versions"] if row["brand_code"] == "MRF"]
+        assert [row["version"] for row in versions] == [1, 2]
+        assert versions[-1]["file_name"] == "mrf.csv"
+        change = next(row for row in body["price_changes"] if row["brand_code"] == "MRF")
+        assert change["from_version"] == 1
+        assert change["to_version"] == 2
+        assert change["rows"][0]["old_invoice"] == 5000
+        assert change["rows"][0]["new_invoice"] == 5200
+        assert change["rows"][0]["old_rsp"] == 7000
+        assert change["rows"][0]["new_rsp"] == 7200
+        again = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": "2026-12-18",
+                "file_name": "mrf.csv",
+                "rows": [{"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600}],
+            },
+        )
+        assert again.status_code == 409
+        hidden = accounts.get("/api/v1/products/catalogue").json()
+        assert hidden["price_changes"] == []
+        assert "invoice" not in hidden["products"][0]
+    finally:
+        owner.close()
+        accounts.close()
+        _reset()
+
+
+def test_price_edit_reaches_billing_and_sales_count_sold_tyres() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        created = owner.post("/api/v1/products", json=_product_body())
+        assert created.status_code == 201, created.text
+        product_id = created.json()["products"][0]["id"]
+        supplier = owner.post(
+            "/api/v1/suppliers",
+            json={"name": "Products Depot", "gstin": "32ABCDE1234F1Z5", "phone": "0484000001", "brand_codes": ["MRF"]},
+        )
+        assert supplier.status_code == 201, supplier.text
+        shop = next(row["id"] for row in owner.get("/api/v1/locations").json()["items"] if row["is_main"])
+        posted = owner.post(
+            "/api/v1/inward/invoices",
+            json={
+                "supplier_id": supplier.json()["id"],
+                "invoice_number": "PR-1",
+                "invoice_date": "2026-12-01",
+                "paid_now": False,
+                "lines": [
+                    {
+                        "product_id": product_id,
+                        "description": "MRF",
+                        "quantity": 4,
+                        "rate": 5000,
+                        "trade_percent": 0,
+                        "dot": "",
+                        "location_id": shop,
+                    }
+                ],
+            },
+        )
+        assert posted.status_code == 201, posted.text
+        stocked = owner.get("/api/v1/products/catalogue").json()["products"][0]
+        assert stocked["stock"] == 4
+        edited = owner.patch(f"/api/v1/products/{product_id}/prices", json={"selling": 6400})
+        assert edited.status_code == 200, edited.text
+        board = owner.get("/api/v1/billing")
+        assert board.status_code == 200, board.text
+        billed = next(row for row in board.json()["products"] if row["id"] == product_id)
+        assert billed["selling"] == 6400
+        assert billed["stock"] == 4
+        bill = owner.post(
+            "/api/v1/billing/bills",
+            json={
+                "idempotency_key": "products-sale",
+                "phone": "9876500901",
+                "name": "Products buyer",
+                "segment": "Private",
+                "payment_mode": "Cash",
+                "paid_amount": 15104,
+                "lines": [{"product_id": product_id, "quantity": 2, "price": 6400}],
+                "services": [],
+            },
+        )
+        assert bill.status_code == 201, bill.text
+        after = owner.get("/api/v1/products/catalogue").json()["products"][0]
+        assert after["stock"] == 2
+        assert after["sold_90"] == 2
+        assert after["selling"] == 6400
+    finally:
+        owner.close()
+        _reset()
+
+
+def test_product_discount_edit_and_duplicate_scheme_are_rejected() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        created = owner.post("/api/v1/products", json=_product_body())
+        assert created.status_code == 201, created.text
+        product_id = created.json()["products"][0]["id"]
+        added = owner.post(
+            "/api/v1/products/discounts",
+            json={
+                "brand_code": "MRF",
+                "name": "Month-end push",
+                "applies_to": f"sku:{product_id}",
+                "amount": 150,
+                "unit": "₹/tyre",
+                "mode": "After bill",
+            },
+        )
+        assert added.status_code == 201, added.text
+        discount_id = next(row["id"] for row in added.json()["discounts"] if row["kind"] == "pd")
+        edited = owner.patch(
+            f"/api/v1/products/discounts/{discount_id}",
+            json={"amount": 200, "mode": "On bill", "applies_to": "All SKUs"},
+        )
+        assert edited.status_code == 200, edited.text
+        row = next(item for item in edited.json()["discounts"] if item["id"] == discount_id)
+        assert row["value"] == 200
+        assert row["mode"] == "on"
+        assert row["applies_to"] == "All SKUs"
+        scheme = {
+            "brand_code": "MRF",
+            "name": "Diwali volume push",
+            "starts_on": "2026-11-01",
+            "ends_on": "2026-12-31",
+            "target_type": "Tyres",
+            "target": 300,
+            "benefit": "₹ per tyre",
+            "benefit_value": 120,
+            "gift": "",
+            "last_year_achieved": 0,
+        }
+        first = owner.post("/api/v1/products/schemes", json=scheme)
+        assert first.status_code == 201, first.text
+        saved = first.json()["schemes"][0]
+        assert saved["period_kind"] == "quarter"
+        assert saved["achieved"] == 0
+        duplicate = owner.post("/api/v1/products/schemes", json=scheme)
+        assert duplicate.status_code == 409
+        yearly = owner.post(
+            "/api/v1/products/schemes",
+            json={**scheme, "name": "Yearly turnover", "starts_on": "2026-04-01", "ends_on": "2027-03-31", "target": 1200},
+        )
+        assert yearly.status_code == 201, yearly.text
+        year = next(item for item in yearly.json()["schemes"] if item["name"] == "Yearly turnover")
+        assert year["period_kind"] == "year"
+    finally:
+        owner.close()
+        _reset()
+
+
+def test_failed_or_partial_price_list_leaves_prices_unchanged() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        first = owner.post("/api/v1/products", json=_product_body())
+        assert first.status_code == 201, first.text
+        product_id = first.json()["products"][0]["id"]
+        second = owner.post("/api/v1/products", json=_product_body(pattern="Primacy", size="205/55 R16", selling=7000))
+        assert second.status_code == 201, second.text
+        other_id = next(row["id"] for row in second.json()["products"] if row["pattern"] == "Primacy")
+        failed = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": workshop_today().isoformat(),
+                "file_name": "bad.csv",
+                "rows": [
+                    {"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600},
+                    {"product_id": other_id, "invoice": 0, "rsp": 7200, "selling": 6600},
+                ],
+            },
+        )
+        assert failed.status_code == 422, failed.text
+        partial = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": workshop_today().isoformat(),
+                "file_name": "partial.csv",
+                "rows": [{"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600}],
+            },
+        )
+        assert partial.status_code == 422, partial.text
+        body = owner.get("/api/v1/products/catalogue").json()
+        prices = {row["id"]: row for row in body["products"]}
+        assert prices[product_id]["selling"] == 6500
+        assert prices[other_id]["selling"] == 7000
+        assert [row["version"] for row in body["versions"] if row["brand_code"] == "MRF"] == [1]
+    finally:
+        owner.close()
+        _reset()
+
+
+def test_new_price_list_keeps_the_previous_snapshot() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        created = owner.post("/api/v1/products", json=_product_body())
+        product_id = created.json()["products"][0]["id"]
+        saved = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": workshop_today().isoformat(),
+                "file_name": "mrf.csv",
+                "rows": [{"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600}],
+            },
+        )
+        assert saved.status_code == 201, saved.text
+        edited = owner.patch(f"/api/v1/products/{product_id}/prices", json={"invoice": 5300, "selling": 6700})
+        assert edited.status_code == 200, edited.text
+        db = SessionLocal()
+        try:
+            rows = db.execute(
+                text(
+                    """
+                    SELECT price_versions.version, price_version_lines.invoice_price, price_version_lines.selling_price
+                    FROM price_version_lines
+                    JOIN price_versions ON price_versions.id = price_version_lines.version_id
+                    WHERE price_version_lines.product_id = :product_id
+                    ORDER BY price_versions.version
+                    """
+                ),
+                {"product_id": product_id},
+            ).all()
+        finally:
+            db.close()
+        assert [(int(version), float(invoice), float(selling)) for version, invoice, selling in rows] == [
+            (1, 5000.0, 6500.0),
+            (2, 5300.0, 6700.0),
+        ]
+    finally:
+        owner.close()
+        _reset()
+
+
+def test_future_price_list_waits_until_its_effective_date() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        created = owner.post("/api/v1/products", json=_product_body())
+        product_id = created.json()["products"][0]["id"]
+        future = (workshop_today() + timedelta(days=10)).isoformat()
+        saved = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": future,
+                "file_name": "later.csv",
+                "rows": [{"product_id": product_id, "invoice": 5200, "rsp": 7200, "selling": 6600}],
+            },
+        )
+        assert saved.status_code == 201, saved.text
+        catalogue = owner.get("/api/v1/products/catalogue").json()
+        assert catalogue["products"][0]["selling"] == 6500
+        billing = owner.get("/api/v1/billing").json()
+        billed = next(row for row in billing["products"] if row["id"] == product_id)
+        assert billed["selling"] == 6500
+        versions = [row for row in catalogue["versions"] if row["brand_code"] == "MRF"]
+        assert [row["version"] for row in versions] == [1, 2]
+        assert next(row for row in versions if row["version"] == 1)["current"] is True
+        again = owner.post(
+            "/api/v1/products/brands/MRF/price-lists",
+            json={
+                "effective_on": workshop_today().isoformat(),
+                "file_name": "today.csv",
+                "rows": [{"product_id": product_id, "invoice": 5100, "rsp": 7100, "selling": 6550}],
+            },
+        )
+        assert again.status_code == 201, again.text
+        assert [row["version"] for row in again.json()["versions"] if row["brand_code"] == "MRF"] == [1, 2, 3]
+        assert again.json()["products"][0]["selling"] == 6550
+        billing_after = owner.get("/api/v1/billing").json()
+        assert next(row for row in billing_after["products"] if row["id"] == product_id)["selling"] == 6550
+    finally:
+        owner.close()
+        _reset()
+
+
+def test_scheme_payout_credit_note_updates_received() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        created = owner.post("/api/v1/products", json=_product_body())
+        assert created.status_code == 201, created.text
+        supplier = owner.post(
+            "/api/v1/suppliers",
+            json={"name": "Scheme payout depot", "gstin": "32ABCDE1234F1Z5", "phone": "0484000002", "brand_codes": ["MRF"]},
+        )
+        assert supplier.status_code == 201, supplier.text
+        scheme = owner.post(
+            "/api/v1/products/schemes",
+            json={
+                "brand_code": "MRF",
+                "name": "Quarter payout",
+                "starts_on": "2026-10-01",
+                "ends_on": "2026-12-31",
+                "target_type": "Tyres",
+                "target": 10,
+                "benefit": "₹ per tyre",
+                "benefit_value": 100,
+                "gift": "",
+                "last_year_achieved": 0,
+            },
+        )
+        assert scheme.status_code == 201, scheme.text
+        scheme_id = scheme.json()["schemes"][0]["id"]
+        note = owner.post(
+            "/api/v1/inward/credit-notes",
+            json={
+                "supplier_id": supplier.json()["id"],
+                "reference": "SCH-1",
+                "reason": "Scheme payout",
+                "amount": 500,
+                "adjustment": "On account",
+                "scheme_id": scheme_id,
+            },
+        )
+        assert note.status_code == 201, note.text
+        saved = owner.get("/api/v1/products/catalogue").json()["schemes"][0]
+        assert saved["received"] == 500
+    finally:
+        owner.close()
         _reset()

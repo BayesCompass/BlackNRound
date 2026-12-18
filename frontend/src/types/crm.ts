@@ -37,7 +37,7 @@ export type Enquiry = {
   id: number
   enquiry_date: string
   customer_name: string
-  mobile: string
+  mobile: string | null
   source: EnquirySource
   requirement: string | null
   status: "open" | "lost"

@@ -124,6 +124,9 @@ def _location_payload(
         "power": location.power_amount,
         "staff": location.staff_amount,
         "other": location.other_amount,
+        "tyre_count": 0,
+        "stock_value": 0.0,
+        "lots_recorded": False,
         "message": message,
     }
 
@@ -480,7 +483,36 @@ def list_locations(db: Session, actor: User) -> dict[str, object]:
         .order_by(Location.is_main.desc(), Location.name, Location.id)
         .all()
     )
-    return {"items": [_location_payload(row, _supply_name(db, row)) for row in rows]}
+    from app.models.inventory import StockLot
+    from app.services.inventory import stock_valuation
+
+    valued = {
+        item["location_id"]: item
+        for item in stock_valuation(db, actor.dealer_setup_id)["locations"]
+    }
+    recorded = {
+        location_id
+        for (location_id,) in db.query(StockLot.location_id)
+        .filter(StockLot.dealer_setup_id == actor.dealer_setup_id)
+        .distinct()
+    }
+    items = []
+    for row in rows:
+        payload = _location_payload(row, _supply_name(db, row))
+        stock = valued.get(row.id, {"quantity": 0, "value": 0.0})
+        payload["tyre_count"] = stock["quantity"]
+        payload["stock_value"] = stock["value"]
+        payload["lots_recorded"] = row.id in recorded
+        items.append(payload)
+    return {"items": items}
+
+
+def location_has_stock_history(db: Session, location_id: int) -> bool:
+    from app.models.inventory import StockLot, StockMovement
+
+    if db.query(StockLot.id).filter(StockLot.location_id == location_id).first() is not None:
+        return True
+    return db.query(StockMovement.id).filter(StockMovement.location_id == location_id).first() is not None
 
 
 def create_location(
@@ -631,6 +663,8 @@ def remove_location(
     held = location_tyre_count(db, location.id)
     if held:
         raise AuthFailure(409, f"{location.name} still has {held} tyres. Move them first.")
+    if location_has_stock_history(db, location.id):
+        raise AuthFailure(409, f"{location.name} has stock records and cannot be removed.")
     name = location.name
     db.query(Location).filter(Location.supplies_location_id == location.id).update(
         {Location.supplies_location_id: None},

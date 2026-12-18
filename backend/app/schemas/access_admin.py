@@ -115,6 +115,9 @@ class LocationRead(BaseModel):
     power: int = 0
     staff: int = 0
     other: int = 0
+    tyre_count: int = 0
+    stock_value: float = 0
+    lots_recorded: bool = False
     message: str | None = None
 
     @field_serializer("distance_km")
@@ -191,9 +194,9 @@ class DiscountRead(BaseModel):
 
 
 class DiscountUpdate(BaseModel):
-    owner_percent: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
-    manager_percent: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
-    counter_percent: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+    owner_percent: Decimal = Field(ge=0, le=50, max_digits=5, decimal_places=2)
+    manager_percent: Decimal = Field(ge=0, le=50, max_digits=5, decimal_places=2)
+    counter_percent: Decimal = Field(ge=0, le=50, max_digits=5, decimal_places=2)
     accounts_percent: Decimal | None = Field(default=None, ge=0, le=0, max_digits=5, decimal_places=2)
 
     @model_validator(mode="after")

@@ -16,6 +16,7 @@ from app.models.setup import DealerSetup
 from app.services.access_admin import location_tyre_count
 from app.services.inventory import is_interstate, post_opening_stock, stock_valuation
 from app.services.product_cost import landing_cost
+from tests.invoice_cleanup import drop_invoice_documents
 
 _OWNER = "9000000601"
 _MANAGER = "9000000602"
@@ -38,8 +39,41 @@ def _reset() -> None:
     db = SessionLocal()
     try:
         ids = [row.id for row in db.query(User).filter(User.mobile.in_(_MOBILES)).all()]
+        present = {
+            row[0]
+            for row in db.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
+        }
+        for table in (
+            "sales_order_emails",
+            "sales_order_events",
+            "sales_order_payments",
+            "sales_order_lines",
+            "sales_orders",
+            "complaint_events",
+            "complaints",
+            "lost_sales",
+            "customer_payments",
+            "sales_bill_services",
+            "sales_bill_lines",
+            "sales_bills",
+            "vehicles",
+            "customers",
+        ):
+            if table in present:
+                db.execute(text(f"DELETE FROM {table}"))
+        drop_invoice_documents(db, present)
         for table in _TABLES:
             db.execute(text(f"DELETE FROM {table}"))
+        for table in (
+            "purchase_order_events",
+            "purchase_order_payments",
+            "purchase_order_lines",
+            "purchase_orders",
+            "opening_stock_submissions",
+            "order_sequences",
+        ):
+            if table in present:
+                db.execute(text(f"DELETE FROM {table}"))
         db.query(Product).delete(synchronize_session=False)
         db.query(Supplier).filter(Supplier.name.ilike("Inward %")).delete(synchronize_session=False)
         godowns = [row.id for row in db.query(Location.id).filter(Location.name == "Inward godown").all()]
@@ -196,7 +230,7 @@ def test_posting_creates_a_lot_and_rejects_a_duplicate() -> None:
             movement = db.query(StockMovement).one()
             assert movement.kind == "receipt"
             assert movement.quantity == lot.quantity_unsold
-            assert db.scalar(text("SELECT current_database()")) == "black_n_round_test"
+            assert db.scalar(text("SELECT current_database()")) == "black_n_round_pytest"
         finally:
             db.close()
         again = owner.post("/api/v1/inward/invoices", json=_invoice(supplier_id, product_id, shop_id, invoice_number="mrf/1"))

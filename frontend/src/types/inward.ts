@@ -1,6 +1,6 @@
 export type InvoiceStatus = "Paid" | "Overdue" | "Due"
 export type InvoiceFilter = "open" | "Overdue" | "Due" | "Paid" | "all"
-export type InwardTab = "inv" | "cn" | "new"
+export type InwardTab = "inv" | "cn" | "new" | "orders"
 
 export type InvoiceItem = {
   id: number
@@ -24,6 +24,8 @@ export type InvoiceItem = {
   cash_discount_percent: number
   interstate: boolean
   prompt_save: number
+  purchase_order_id?: number | null
+  purchase_order_number?: string | null
 }
 
 export type Kpis = {
@@ -85,9 +87,10 @@ export type ProductOption = {
   brand_name: string
   size: string
   pattern: string
-  invoice: number
+  invoice: number | null
   trade_percent: number
   gst_rate: number
+  hsn?: string
 }
 
 export type ReasonGroup = {
@@ -120,4 +123,8 @@ export type DraftLine = {
   trade: string
   dot: string
   locationId: string
+  purchaseOrderLineId?: string
+  hsn?: string
+  gstRate?: string
+  match?: string
 }

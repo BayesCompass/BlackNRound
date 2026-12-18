@@ -31,14 +31,21 @@ export type ProductItem = {
   gst_name: string
   hsn: string
   gst_rate: number
-  selling: number
-  mrp_incl: number
-  selling_incl: number
+  selling: number | null
+  mrp_incl: number | null
+  rsp_incl?: number | null
+  selling_incl: number | null
+  sku?: string | null
+  basic_dealer_price?: number | null
+  mrp?: number | null
+  extra_load?: boolean
   added_by_shop: boolean
+  unit_of_measure?: string
+  is_active?: boolean
   stock: number
   sold_90: number
-  invoice?: number
-  rsp?: number
+  invoice?: number | null
+  rsp?: number | null
   incentive?: number
   incentive_on_bill?: boolean
   cost?: ProductCost
@@ -108,6 +115,7 @@ export type SchemeItem = {
   starts_on: string
   ends_on: string
   period: string
+  period_kind: "quarter" | "year"
   target_type: string
   target: number
   benefit_type: string
@@ -157,7 +165,24 @@ export type Catalogue = {
   services: ServiceItem[]
   free_rule: FreeRule
   running_schemes: number
+  price_changes: PriceChange[]
   message?: string
+}
+
+export type PriceChange = {
+  brand_code: string
+  from_version: number
+  to_version: number
+  effective_on: string
+  rows: {
+    size: string
+    pattern: string
+    old_invoice: number | null
+    new_invoice: number | null
+    change_pct: number
+    old_rsp: number | null
+    new_rsp: number | null
+  }[]
 }
 
 export type ProductDraft = {

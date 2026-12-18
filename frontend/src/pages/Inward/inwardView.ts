@@ -71,6 +71,9 @@ export function lineCheck(product: ProductOption | undefined, rate: number): { l
   if (!product) {
     return { label: "Map to a SKU", tone: "red" }
   }
+  if (product.invoice == null) {
+    return { label: "No invoice price on the price list", tone: "amber" }
+  }
   if (Math.abs(rate - product.invoice) > 1) {
     return { label: `Rate ${rupees(rate)} vs price list ${rupees(product.invoice)}`, tone: "amber" }
   }
@@ -100,6 +103,9 @@ export function blankLine(locationId: string): DraftLine {
     trade: "0",
     dot: "",
     locationId,
+    hsn: "",
+    gstRate: "",
+    match: "",
   }
 }
 

@@ -15,12 +15,13 @@ from app.models.access import Location, User
 from app.models.inventory import (
     EXPENSE_HEADS,
     CashExpense,
+    InvoiceDocument,
     PurchaseInvoice,
     PurchaseLine,
     SupplierCreditNote,
     SupplierPayment,
 )
-from app.models.products import BrandDiscount, CatalogueBrand, GstCategory, Product, Scheme, TyreSize
+from app.models.products import BrandDiscount, CatalogueBrand, GstCategory, GstRateHistory, Product, Scheme, TyreSize
 from app.models.settings import BusinessProfile, Supplier
 from app.schemas.inward import CreditNoteIn, ExpenseIn, PaymentIn, PurchaseInvoiceIn
 from app.services.auth import _record, _workshop_id
@@ -74,10 +75,23 @@ def post_invoice(db: Session, actor: User, payload: PurchaseInvoiceIn) -> dict:
     workshop_id = _workshop_id(db, lock=True)
     ensure_catalogue(db, workshop_id)
     number = payload.invoice_number.strip()
+    key = payload.idempotency_key.strip()
+    if key:
+        replay = (
+            db.query(PurchaseInvoice)
+            .filter(PurchaseInvoice.dealer_setup_id == workshop_id, PurchaseInvoice.idempotency_key == key)
+            .one_or_none()
+        )
+        if replay is not None:
+            return _board(db, actor, workshop_id, "That invoice was already posted.")
     if not number:
         raise AuthFailure(422, "Enter the invoice number.")
     if not payload.lines:
         raise AuthFailure(422, "Add at least one line.")
+    if payload.purchase_order_id is not None and any(line.purchase_order_line_id is None for line in payload.lines):
+        raise AuthFailure(422, "Each received line must name its purchase-order line.")
+    if payload.purchase_order_id is None and any(line.purchase_order_line_id is not None for line in payload.lines):
+        raise AuthFailure(422, "A purchase-order line needs its purchase order.")
     supplier = _supplier(db, workshop_id, payload.supplier_id)
     home = _home_gstin(db, workshop_id)
     prepared = [_prepare_line(db, actor, workshop_id, supplier, line, payload.invoice_date) for line in payload.lines]
@@ -96,11 +110,27 @@ def post_invoice(db: Session, actor: User, payload: PurchaseInvoiceIn) -> dict:
     )
     if taken is not None:
         raise AuthFailure(409, _DUPLICATE.format(number=number))
-    tax_rows = grouped_gst([(row["gst_rate"], row["taxable"]) for row in prepared])
+    interstate = is_interstate(home, supplier.gstin)
+    for row in prepared:
+        row.update(_tax_split(row["taxable"], row["gst_rate"], interstate))
     taxable = money(sum((row["taxable"] for row in prepared), Decimal("0")))
-    gst_amount = money(sum((row[2] for row in tax_rows), Decimal("0")))
+    cgst_amount = money(sum((row["cgst"] for row in prepared), Decimal("0")))
+    sgst_amount = money(sum((row["sgst"] for row in prepared), Decimal("0")))
+    igst_amount = money(sum((row["igst"] for row in prepared), Decimal("0")))
+    gst_amount = money(cgst_amount + sgst_amount + igst_amount)
     total = money(taxable + gst_amount)
-    due = payload.invoice_date + timedelta(days=supplier.credit_days)
+    due = payload.due_date or (payload.invoice_date + timedelta(days=supplier.credit_days))
+    document = None
+    if payload.document_id is not None:
+        document = (
+            db.query(InvoiceDocument)
+            .filter(InvoiceDocument.id == payload.document_id, InvoiceDocument.dealer_setup_id == workshop_id)
+            .one_or_none()
+        )
+        if document is None:
+            raise AuthFailure(404, "That invoice file was not found.")
+        if document.purchase_invoice_id is not None:
+            raise AuthFailure(409, "That invoice file is already posted.")
     invoice = PurchaseInvoice(
         dealer_setup_id=workshop_id,
         supplier_id=supplier.id,
@@ -122,8 +152,15 @@ def post_invoice(db: Session, actor: User, payload: PurchaseInvoiceIn) -> dict:
             prepared[0]["size"],
             payload.invoice_date,
         ),
-        interstate=is_interstate(home, supplier.gstin),
+        interstate=interstate,
         posted_by=actor.id,
+        purchase_order_id=payload.purchase_order_id,
+        document_id=document.id if document is not None else None,
+        idempotency_key=key or None,
+        supplier_gstin=supplier.gstin or "",
+        cgst_amount=cgst_amount,
+        sgst_amount=sgst_amount,
+        igst_amount=igst_amount,
     )
     db.add(invoice)
     try:
@@ -131,6 +168,7 @@ def post_invoice(db: Session, actor: User, payload: PurchaseInvoiceIn) -> dict:
     except IntegrityError as exc:
         raise AuthFailure(409, _DUPLICATE.format(number=number)) from exc
     quantity = 0
+    receipts: list[tuple[int, int]] = []
     for row in prepared:
         line = PurchaseLine(
             invoice_id=invoice.id,
@@ -144,6 +182,11 @@ def post_invoice(db: Session, actor: User, payload: PurchaseInvoiceIn) -> dict:
             taxable_amount=row["taxable"],
             unit_cost=row["unit_cost"],
             dot=row["dot"],
+            purchase_order_line_id=row["purchase_order_line_id"],
+            hsn=row["hsn"],
+            cgst_amount=row["cgst"],
+            sgst_amount=row["sgst"],
+            igst_amount=row["igst"],
         )
         db.add(line)
         db.flush()
@@ -162,6 +205,14 @@ def post_invoice(db: Session, actor: User, payload: PurchaseInvoiceIn) -> dict:
             note=f"{supplier.name} {number}",
         )
         quantity += row["quantity"]
+        if row["purchase_order_line_id"] is not None:
+            receipts.append((row["purchase_order_line_id"], row["quantity"]))
+    if document is not None:
+        document.purchase_invoice_id = invoice.id
+    if payload.purchase_order_id is not None:
+        from app.services.orders_admin import apply_purchase_receipt
+
+        apply_purchase_receipt(db, actor, invoice, receipts)
     if payload.paid_now and total > 0:
         db.add(
             SupplierPayment(
@@ -334,6 +385,8 @@ def _prepare_line(db: Session, actor: User, workshop_id: int, supplier: Supplier
     )
     if product is None:
         raise AuthFailure(404, "That product was not found.")
+    if not product.is_active:
+        raise AuthFailure(422, "That product is inactive.")
     brand = db.get(CatalogueBrand, product.brand_id)
     size = db.get(TyreSize, product.size_id)
     gst = (
@@ -351,6 +404,11 @@ def _prepare_line(db: Session, actor: User, workshop_id: int, supplier: Supplier
     trade = money(line.trade_percent)
     unit = line_unit_cost(product.id, size.label, rate, trade, on)
     taxable = money(unit * line.quantity)
+    configured_rate, configured_hsn = _gst_on(db, gst, on)
+    gst_rate = configured_rate if line.gst_rate is None else money(line.gst_rate)
+    if gst_rate < 0 or gst_rate > 40:
+        raise AuthFailure(422, "GST rate must be between 0 and 40.")
+    hsn = line.hsn.strip() or configured_hsn
     return {
         "product": product,
         "brand": brand,
@@ -361,11 +419,34 @@ def _prepare_line(db: Session, actor: User, workshop_id: int, supplier: Supplier
         "quantity": line.quantity,
         "rate": rate,
         "trade_percent": trade,
-        "gst_rate": money(gst.rate),
+        "gst_rate": gst_rate,
+        "hsn": hsn,
         "taxable": taxable,
         "unit_cost": unit,
         "dot": dot,
+        "purchase_order_line_id": line.purchase_order_line_id,
     }
+
+
+def _gst_on(db: Session, category: GstCategory, on: date) -> tuple[Decimal, str]:
+    """Use the rate that was in force on the invoice date. Later master changes stay off old invoices."""
+    history = (
+        db.query(GstRateHistory)
+        .filter(GstRateHistory.category_id == category.id, GstRateHistory.replaced_on > on)
+        .order_by(GstRateHistory.replaced_on, GstRateHistory.id)
+        .first()
+    )
+    if history is not None:
+        return money(history.rate), history.hsn
+    return money(category.rate), category.hsn
+
+
+def _tax_split(taxable: Decimal, rate: Decimal, interstate: bool) -> dict:
+    gst = money(taxable * rate / Decimal("100"))
+    if interstate:
+        return {"cgst": Decimal("0.00"), "sgst": Decimal("0.00"), "igst": gst}
+    cgst = money(gst / 2)
+    return {"cgst": cgst, "sgst": money(gst - cgst), "igst": Decimal("0.00")}
 
 
 def _supplier(db: Session, workshop_id: int, supplier_id: int) -> Supplier:
@@ -493,8 +574,21 @@ def _board(db: Session, actor: User, workshop_id: int, message: str | None) -> d
                 "cash_discount_percent": float(invoice.cash_discount_percent),
                 "interstate": invoice.interstate,
                 "prompt_save": prompt,
+                "purchase_order_id": invoice.purchase_order_id,
+                "purchase_order_number": None,
             }
         )
+    order_ids = [row["purchase_order_id"] for row in items if row["purchase_order_id"]]
+    if order_ids:
+        from app.models.orders import PurchaseOrder
+
+        numbers = {
+            row.id: row.number
+            for row in db.query(PurchaseOrder).filter(PurchaseOrder.id.in_(order_ids)).all()
+        }
+        for row in items:
+            if row["purchase_order_id"]:
+                row["purchase_order_number"] = numbers.get(row["purchase_order_id"])
     open_rows = [row for row in items if row["status"] != "Paid"]
     overdue = [row for row in open_rows if row["status"] == "Overdue"]
     soon = [
@@ -627,7 +721,12 @@ def _supplier_for_brand(code: str, suppliers: dict, invoices: list) -> Supplier 
 
 
 def _product_options(db: Session, workshop_id: int, today: date) -> list[dict]:
-    products = db.query(Product).filter(Product.dealer_setup_id == workshop_id).order_by(Product.id).all()
+    products = (
+        db.query(Product)
+        .filter(Product.dealer_setup_id == workshop_id, Product.is_active.is_(True))
+        .order_by(Product.id)
+        .all()
+    )
     brands = {row.id: row for row in db.query(CatalogueBrand).filter(CatalogueBrand.dealer_setup_id == workshop_id).all()}
     sizes = {row.id: row for row in db.query(TyreSize).filter(TyreSize.dealer_setup_id == workshop_id).all()}
     gst = {row.code: row for row in db.query(GstCategory).filter(GstCategory.dealer_setup_id == workshop_id).all()}
@@ -662,9 +761,10 @@ def _product_options(db: Session, workshop_id: int, today: date) -> list[dict]:
                 "brand_name": brand.name,
                 "size": size.label,
                 "pattern": product.pattern,
-                "invoice": float(product.invoice_price),
+                "invoice": float(product.invoice_price) if product.invoice_price is not None else None,
                 "trade_percent": float(trade),
                 "gst_rate": float(category.rate),
+                "hsn": category.hsn,
             }
         )
     return options

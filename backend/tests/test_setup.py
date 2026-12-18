@@ -223,6 +223,127 @@ def test_complete_requires_amounts_then_finishes_only_when_every_step_is_done() 
     assert reopened.json()["steps"][0]["status"] == "pending"
 
 
+def test_duplicate_expense_names_are_rejected_and_setup_can_be_completed_again() -> None:
+    created = client.post(
+        "/api/v1/setup/expenses",
+        json={"name": "Tea and cleaning", "amount": "1500", "due_day": 3, "payment_method": "cash"},
+    )
+    assert created.status_code == 201
+    duplicate = client.post(
+        "/api/v1/setup/expenses",
+        json={"name": "tea and cleaning", "amount": "200", "due_day": 4, "payment_method": "cash"},
+    )
+    assert duplicate.status_code == 409
+    snapshot = client.get("/api/v1/setup").json()
+    rent = _expense(snapshot, "rent")
+    renamed = client.patch(
+        f"/api/v1/setup/expenses/{rent['id']}",
+        json=_body(rent, name="Tea and cleaning"),
+    )
+    assert renamed.status_code == 409
+    missing = client.patch(
+        "/api/v1/setup/expenses/999999",
+        json=_body(rent, name="Shop rent"),
+    )
+    assert missing.status_code == 404
+    for expense in snapshot["expenses"]:
+        if expense["code"] == "loan_emi":
+            client.patch(f"/api/v1/setup/expenses/{expense['id']}", json=_body(expense, is_active=False))
+            continue
+        saved = client.patch(
+            f"/api/v1/setup/expenses/{expense['id']}",
+            json=_body(expense, amount="1000"),
+        )
+        assert saved.status_code == 200
+    assert client.post("/api/v1/setup/steps/recurring_expenses/complete").status_code == 200
+    assert client.post("/api/v1/setup/steps/review/complete").status_code == 200
+    before = client.get("/api/v1/setup").json()
+    assert before["status"] == "completed"
+    names = [expense["name"] for expense in before["expenses"]]
+    assert names.count("Tea and cleaning") == 1
+    assert client.post("/api/v1/setup/steps/review/complete").status_code == 200
+    after = client.get("/api/v1/setup").json()
+    assert after["status"] == "completed"
+    assert len(after["expenses"]) == len(before["expenses"])
+    assert [expense["name"] for expense in after["expenses"]].count("Rent") == 1
+    refreshed = client.get("/api/v1/setup").json()
+    rent_again = _expense(refreshed, "rent")
+    assert rent_again["amount"] == "1000.00"
+
+
+def test_manager_can_read_setup_and_cannot_change_expenses() -> None:
+    from app.auth.passwords import hash_password
+    from app.models.access import User
+
+    db = SessionLocal()
+    try:
+        dealer_id = db.query(DealerSetup).one().id
+        db.add(
+            User(
+                dealer_setup_id=dealer_id,
+                name="Setup Manager",
+                mobile="9000000502",
+                role="manager",
+                password_hash=hash_password("setup-pass-1"),
+                is_active=True,
+                all_locations=True,
+                must_change_password=False,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+    manager = TestClient(app)
+    try:
+        signed = manager.post("/api/v1/auth/login", json={"mobile": "9000000502", "password": "setup-pass-1"})
+        assert signed.status_code == 200, signed.text
+        assert manager.get("/api/v1/setup").status_code == 200
+        denied = manager.post(
+            "/api/v1/setup/expenses",
+            json={"name": "Manager extra", "due_day": 2, "payment_method": "cash"},
+        )
+        assert denied.status_code == 403
+    finally:
+        db = SessionLocal()
+        try:
+            from sqlalchemy import text
+
+            from app.models.access import ActivityLog, UserSession
+
+            user = db.query(User).filter(User.mobile == "9000000502").one_or_none()
+            if user is not None:
+                db.execute(text("ALTER TABLE users DISABLE TRIGGER USER"))
+                db.query(ActivityLog).filter(
+                    (ActivityLog.actor_user_id == user.id) | (ActivityLog.subject_user_id == user.id)
+                ).delete(synchronize_session=False)
+                db.query(UserSession).filter(UserSession.user_id == user.id).delete(synchronize_session=False)
+                db.query(User).filter(User.id == user.id).delete(synchronize_session=False)
+                db.execute(text("ALTER TABLE users ENABLE TRIGGER USER"))
+                db.commit()
+        finally:
+            db.close()
+
+
+def test_internet_and_phone_stay_one_saved_expense() -> None:
+    snapshot = client.get("/api/v1/setup").json()
+    combined = [expense for expense in snapshot["expenses"] if expense["code"] == "internet_phone"]
+    assert len(combined) == 1
+    assert combined[0]["name"] == "Internet and phone"
+    assert all(expense["code"] not in {"internet", "phone"} for expense in snapshot["expenses"])
+    saved = client.patch(
+        f"/api/v1/setup/expenses/{combined[0]['id']}",
+        json=_body(combined[0], amount="1800.00"),
+    )
+    assert saved.status_code == 200, saved.text
+    again = client.get("/api/v1/setup").json()
+    rows = [expense for expense in again["expenses"] if "internet" in expense["name"].lower() or "phone" in expense["name"].lower()]
+    assert len(rows) == 1
+    assert rows[0]["code"] == "internet_phone"
+    assert rows[0]["amount"] == "1800.00"
+    assert rows[0]["due_day"] == 15
+    assert rows[0]["payment_method"] == "upi"
+
+
 def test_cross_site_setup_write_is_refused() -> None:
     response = client.post(
         "/api/v1/setup/expenses",

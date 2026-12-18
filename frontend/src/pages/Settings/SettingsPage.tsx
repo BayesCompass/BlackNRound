@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
 import {
   changePassword,
@@ -7,6 +7,7 @@ import {
   createStaff,
   createSupplier,
   fetchActivity,
+  fetchBillingRules,
   fetchBusiness,
   fetchDiscounts,
   fetchLocations,
@@ -16,6 +17,8 @@ import {
   finishWizard,
   removeLocation,
   removeLogo,
+  resetStaffPassword,
+  saveBillingRules,
   saveBusiness,
   saveGst,
   saveLogo,
@@ -26,6 +29,7 @@ import {
 } from "../../services/settings"
 import type {
   ActivityItem,
+  BillingRules,
   BusinessProfile,
   DiscountLimits,
   SessionUser,
@@ -33,6 +37,7 @@ import type {
   Supplier,
   WorkshopLocation,
 } from "../../types/settings"
+import { OpeningStockDialog } from "./OpeningStockDialog"
 import { errorMessage } from "../../utils/errors"
 import {
   BRANDS,
@@ -61,6 +66,7 @@ type Phase =
 
 type Book = {
   business: BusinessProfile | null
+  billingRules: BillingRules | null
   locations: WorkshopLocation[]
   suppliers: Supplier[]
   staff: StaffMember[]
@@ -70,6 +76,7 @@ type Book = {
 
 const emptyBook = (): Book => ({
   business: null,
+  billingRules: null,
   locations: [],
   suppliers: [],
   staff: [],
@@ -100,7 +107,9 @@ export function SettingsPage() {
     const actions = new Set(person.actions)
     const next = emptyBook()
     if (actions.has("business")) {
-      next.business = await fetchBusiness()
+      const [business, rules] = await Promise.all([fetchBusiness(), fetchBillingRules()])
+      next.business = business
+      next.billingRules = rules
     }
     if (actions.has("locations")) {
       next.locations = await fetchLocations()
@@ -203,6 +212,9 @@ export function SettingsPage() {
           {actions.has("business") ? (
             <>
               <div className="row" style={{ marginBottom: 16 }}>
+                <Link className="btn sm" to="/setup">
+                  Monthly expenses
+                </Link>
                 <span className="sp" />
                 <button className="btn pri sm" type="button" onClick={() => setWizard(true)}>
                   Run setup wizard
@@ -224,8 +236,26 @@ export function SettingsPage() {
           {sub === "biz" && book.business ? (
             <BusinessPanels
               profile={book.business}
+              rules={book.billingRules}
               onSaved={(profile, message) => {
                 setBook((current) => ({ ...current, business: profile }))
+                if (message) {
+                  notify(message)
+                }
+              }}
+              onRulesSaved={(rules, message) => {
+                setBook((current) => ({
+                  ...current,
+                  billingRules: rules,
+                  discounts: current.discounts
+                    ? {
+                        ...current.discounts,
+                        owner_percent: rules.owner_percent,
+                        manager_percent: rules.manager_percent,
+                        counter_percent: rules.counter_percent,
+                      }
+                    : current.discounts,
+                }))
                 if (message) {
                   notify(message)
                 }
@@ -299,26 +329,16 @@ export function SettingsPage() {
         </div>
       ) : null}
       {opening ? (
-        <div className="modal">
-          <div className="box" role="dialog" aria-labelledby="open-title">
-            <div className="row" style={{ marginBottom: 10 }}>
-              <div>
-                <div className="lbl">Opening stock</div>
-                <h2 id="open-title" style={{ margin: "2px 0 0", fontFamily: "var(--font-display)" }}>
-                  {opening.name}
-                </h2>
-                <div className="note">
-                  Type the number of tyres against each size. Cost is the landing cost from the price list; change it if yours differs. DOT (week/year, e.g. 38/26) is optional.
-                </div>
-              </div>
-              <span className="sp" />
-              <button className="btn" type="button" onClick={() => setOpening(null)}>
-                Close
-              </button>
-            </div>
-            <p className="note">Opening stock will be saved as stock lots, the same records purchases use. This dialog does not save them yet.</p>
-          </div>
-        </div>
+        <OpeningStockDialog
+          location={opening}
+          onClose={() => setOpening(null)}
+          onSaved={(message) => {
+            notify(message)
+            if (me) {
+              void load(me)
+            }
+          }}
+        />
       ) : null}
       {toast ? <div className="toast">{toast}</div> : null}
     </div>
@@ -429,7 +449,7 @@ function SetupStrip({
           GSTIN_RE.test(profile.gstin),
       ),
     },
-    { id: "locs", n: "Stores & godowns", ok: openingStockReady(activeLocations) },
+    { id: "locs", n: "Stores & godowns", ok: activeLocations.length > 0 && openingStockReady(activeLocations) },
     { id: "sup", n: "Suppliers", ok: book.suppliers.length > 0 },
     { id: "users", n: "Staff & roles", ok: book.staff.length > 1 },
   ]
@@ -472,10 +492,12 @@ function activityWhat(item: ActivityItem): string {
   return item.detail ?? item.action
 }
 
-function openingStockReady(_locations: WorkshopLocation[]): boolean {
-  // Stores stay incomplete until Products and Stock record real opening lots.
-  // The integration contract is docs/settings_stock_dependency.md.
-  return false
+function openingStockReady(locations: WorkshopLocation[]): boolean {
+  return locations.some((location) => location.lots_recorded || (location.tyre_count ?? 0) > 0)
+}
+
+function perTyreHeld(cost: number, held: number): string {
+  return cost && held ? inr(cost / held) : "—"
 }
 
 function Field({
@@ -514,11 +536,15 @@ function Field({
 
 function BusinessPanels({
   profile,
+  rules,
   onSaved,
+  onRulesSaved,
   onError,
 }: {
   profile: BusinessProfile
+  rules: BillingRules | null
   onSaved: (profile: BusinessProfile, message: string | null) => void
+  onRulesSaved: (rules: BillingRules, message: string | null) => void
   onError: (message: string) => void
 }) {
   const [trade, setTrade] = useState(profile.trade_name)
@@ -687,7 +713,99 @@ function BusinessPanels({
           <span className="note">Home state {stateOf(profile.gstin) || "—"}; GSTR-3B due dates follow it.</span>
         </div>
       </section>
+      {rules ? <BillingRulesCard rules={rules} onSaved={onRulesSaved} onError={onError} /> : null}
     </>
+  )
+}
+
+function BillingRulesCard({
+  rules,
+  onSaved,
+  onError,
+}: {
+  rules: BillingRules
+  onSaved: (rules: BillingRules, message: string | null) => void
+  onError: (message: string) => void
+}) {
+  const [prefix, setPrefix] = useState(rules.bill_prefix)
+  const [nextNumber, setNextNumber] = useState(String(rules.next_bill_number))
+  const [ownerCap, setOwnerCap] = useState(rules.owner_percent)
+  const [managerCap, setManagerCap] = useState(rules.manager_percent)
+  const [counterCap, setCounterCap] = useState(rules.counter_percent)
+  const [footer, setFooter] = useState(rules.bill_footer)
+  useEffect(() => {
+    setPrefix(rules.bill_prefix)
+    setNextNumber(String(rules.next_bill_number))
+    setOwnerCap(rules.owner_percent)
+    setManagerCap(rules.manager_percent)
+    setCounterCap(rules.counter_percent)
+    setFooter(rules.bill_footer)
+  }, [rules])
+  const parsedNext = Number(nextNumber)
+  const nextLabel = prefix.trim() && Number.isInteger(parsedNext) && parsedNext >= 1 ? `${prefix.trim()}${String(parsedNext).padStart(4, "0")}` : rules.next_bill_label
+  return (
+    <section className="card stack">
+      <h3>Billing rules</h3>
+      <div className="form">
+        <Field label="Bill number prefix" value={prefix} onChange={setPrefix} placeholder="INV/26-27/" />
+        <Field label="Next bill number" value={nextNumber} onChange={setNextNumber} inputMode="numeric" />
+      </div>
+      <p className="note">Next bill: {nextLabel}</p>
+      <h3 style={{ marginTop: 18 }}>
+        Highest discount each role can give <small>% off the list price; above this the bill needs the owner</small>
+      </h3>
+      <div className="form">
+        <Field label="Owner (%)" value={ownerCap} onChange={setOwnerCap} inputMode="decimal" />
+        <Field label="Manager (%)" value={managerCap} onChange={setManagerCap} inputMode="decimal" />
+        <Field label="Counter (%)" value={counterCap} onChange={setCounterCap} inputMode="decimal" />
+      </div>
+      <div className="form" style={{ marginTop: 12 }}>
+        <Field
+          label="Note at the foot of every bill (optional)"
+          value={footer}
+          onChange={setFooter}
+          placeholder="e.g. Goods once sold will not be taken back"
+        />
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button
+          className="btn pri"
+          type="button"
+          onClick={() => {
+            const nextPrefix = prefix.trim()
+            if (!nextPrefix) {
+              onError("Enter a bill number prefix.")
+              return
+            }
+            if (!/^\d+$/.test(nextNumber.trim()) || Number(nextNumber) < 1) {
+              onError("Enter the next bill number.")
+              return
+            }
+            const caps = [ownerCap, managerCap, counterCap].map((value) => Number(value))
+            if (caps.some((value) => Number.isNaN(value) || value < 0 || value > 50)) {
+              onError("Discount limits must be between 0 and 50%.")
+              return
+            }
+            if (caps[1] > caps[0] || caps[2] > caps[0]) {
+              onError("Manager and counter limits can’t be above the owner’s.")
+              return
+            }
+            void saveBillingRules({
+              bill_prefix: nextPrefix,
+              next_bill_number: Number(nextNumber),
+              bill_footer: footer.trim(),
+              owner_percent: ownerCap,
+              manager_percent: managerCap,
+              counter_percent: counterCap,
+            })
+              .then((saved) => onSaved(saved, saved.message ?? "Billing rules saved."))
+              .catch((error: unknown) => onError(errorMessage(error, "Billing rules were not saved.")))
+          }}
+        >
+          Save billing rules
+        </button>
+      </div>
+    </section>
   )
 }
 
@@ -870,6 +988,8 @@ function LocationsPanel({
             </thead>
             <tbody>
               {locations.map((location) => {
+                const held = location.tyre_count ?? 0
+                const value = location.stock_value ?? 0
                 const cost = location.rent + location.power + location.staff + location.other
                 const parts = [
                   ["Rent", location.rent],
@@ -892,13 +1012,13 @@ function LocationsPanel({
                         </div>
                       ) : null}
                     </td>
-                    <td className="n">{countLabel(0)}</td>
-                    <td className="n">{stockValue(0)}</td>
+                    <td className="n">{countLabel(held)}</td>
+                    <td className="n">{stockValue(value)}</td>
                     <td>
                       <b>{cost ? inr(cost) : "—"}</b>
                       <div className="note">{parts.map((part) => `${part[0]} ${inr(Number(part[1]))}`).join(" · ")}</div>
                     </td>
-                    <td className="n">—</td>
+                    <td className="n">{perTyreHeld(cost, held)}</td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       <button className="btn pri sm" type="button" onClick={() => onOpening(location)}>
                         Opening stock
@@ -930,12 +1050,17 @@ function LocationsPanel({
             <tfoot>
               <tr>
                 <td colSpan={2}>All locations</td>
-                <td className="n">{countLabel(0)}</td>
-                <td className="n">{stockValue(0)}</td>
+                <td className="n">{countLabel(locations.reduce((sum, location) => sum + (location.tyre_count ?? 0), 0))}</td>
+                <td className="n">{stockValue(locations.reduce((sum, location) => sum + (location.stock_value ?? 0), 0))}</td>
                 <td>
                   <b>{inr(totalCost)}</b>
                 </td>
-                <td className="n">—</td>
+                <td className="n">
+                  {perTyreHeld(
+                    totalCost,
+                    locations.reduce((sum, location) => sum + (location.tyre_count ?? 0), 0),
+                  )}
+                </td>
                 <td />
               </tr>
             </tfoot>
@@ -1101,6 +1226,13 @@ function SuppliersPanel({
               </tr>
             </thead>
             <tbody>
+              {suppliers.length === 0 ? (
+                <tr>
+                  <td className="empty" colSpan={8}>
+                    No suppliers yet.
+                  </td>
+                </tr>
+              ) : null}
               {suppliers.map((supplier) => (
                 <tr key={supplier.id}>
                   <td>
@@ -1371,6 +1503,24 @@ function StaffPanels({
                         }}
                       >
                         {person.is_active ? "Switch off" : "Switch on"}
+                      </button>
+                    )}{" "}
+                    {person.id === me.id ? null : (
+                      <button
+                        className="btn ghost sm"
+                        type="button"
+                        onClick={() => {
+                          void resetStaffPassword(person.id)
+                            .then((saved) => {
+                              if (saved.temporary_password) {
+                                onPassword({ name: saved.name, mobile: saved.mobile, password: saved.temporary_password })
+                              }
+                              onChanged()
+                            })
+                            .catch((error: unknown) => onNotify(errorMessage(error, "The password was not reset.")))
+                        }}
+                      >
+                        Reset password
                       </button>
                     )}
                   </td>

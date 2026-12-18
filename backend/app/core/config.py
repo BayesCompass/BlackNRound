@@ -15,6 +15,18 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     # When empty, authenticated origin checks use cors_origins.
     auth_allowed_origins: str = ""
+    # Customer-order mail. Leave host or sender empty to keep sending unconfigured.
+    # Credentials stay in the environment. They are never stored in the repository.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+    # auto uses PDF text and, when installed, Tesseract. none keeps upload and manual entry only.
+    invoice_extractor: str = "auto"
+    invoice_store_dir: str = ""
+    invoice_max_bytes: int = 8 * 1024 * 1024
 
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT / ".env",

@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router"
 import { useAuth } from "../auth/AuthContext"
 import { MODULE_PATHS, roleLabel } from "../auth/moduleAccess"
-import { fetchBusiness } from "../services/settings"
-import type { BusinessProfile } from "../types/settings"
 
 const ICONS: Record<string, string[]> = {
   dashboard: ["M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"],
@@ -22,6 +20,9 @@ const ICONS: Record<string, string[]> = {
 }
 
 function pageTitle(pathname: string): string {
+  if (pathname.startsWith("/billing")) {
+    return "Billing"
+  }
   const item = MODULE_PATHS.find((entry) => entry.match(pathname))
   return item?.label ?? "Page not found"
 }
@@ -42,38 +43,26 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuth()
-  const [business, setBusiness] = useState<BusinessProfile | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!user || user.must_change_password) {
-      setBusiness(null)
-      return
-    }
-    if (!user.actions.includes("business")) {
-      setBusiness(null)
-      return
-    }
-    const controller = new AbortController()
-    fetchBusiness()
-      .then((profile) => {
-        if (!controller.signal.aborted) {
-          setBusiness(profile)
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setBusiness(null)
-        }
-      })
-    return () => controller.abort()
-  }, [user])
-
-  useEffect(() => {
     setMenuOpen(false)
   }, [pathname])
+
+  useEffect(() => {
+    if (!profileOpen) {
+      return
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setProfileOpen(false)
+      }
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [profileOpen])
 
   useEffect(() => {
     function onDoc(event: MouseEvent) {
@@ -87,8 +76,8 @@ export function AppLayout() {
 
   const modules = user?.modules ?? []
   const visible = MODULE_PATHS.filter((item) => modules.includes(item.module))
-  const tradeName = business?.trade_name?.trim() || "Black'N'Round"
-  const short = initials(business?.short_code ?? "", tradeName)
+  const tradeName = user?.trade_name?.trim() || "Black'N'Round"
+  const short = initials(user?.short_code ?? "", tradeName)
   const canManageUsers = Boolean(user?.actions.includes("staff"))
 
   return (
@@ -126,7 +115,7 @@ export function AppLayout() {
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
               >
-                {business?.logo ? <img className="dealer-logo" src={business.logo} alt="" /> : <i>{short}</i>}
+                {user.logo ? <img className="dealer-logo" src={user.logo} alt="" /> : <i>{short}</i>}
                 <div>
                   <b>{tradeName}</b>
                   <span>
@@ -189,8 +178,15 @@ export function AppLayout() {
         <Outlet />
       </div>
       {profileOpen && user ? (
-        <div className="modal">
-          <div className="box" role="dialog" aria-labelledby="profile-title">
+        <div
+          className="modal"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setProfileOpen(false)
+            }
+          }}
+        >
+          <div className="box" role="dialog" aria-labelledby="profile-title" aria-modal="true">
             <div className="row" style={{ marginBottom: 12 }}>
               <div>
                 <div className="lbl">My profile</div>

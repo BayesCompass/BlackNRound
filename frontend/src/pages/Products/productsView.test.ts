@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { fileNotice, percent, productsInSize, rupees } from "./productsView"
+import { fileNotice, percent, productsInSize, readPriceCsv, rupees } from "./productsView"
 import type { ProductItem } from "../../types/products"
 
 function product(partial: Partial<ProductItem>): ProductItem {
@@ -34,7 +34,8 @@ describe("product price formatting", () => {
     expect(rupees(4500.4)).toBe("₹4,500")
     expect(rupees(-20)).toBe("−₹20")
     expect(percent(0.125)).toBe("12.5%")
-    expect(fileNotice()).toContain("read into a table")
+    expect(fileNotice()).toContain("edited in the table")
+    expect(fileNotice()).not.toContain("demo")
   })
 
   it("orders a size by true margin and leaves other sizes out", () => {
@@ -47,5 +48,11 @@ describe("product price formatting", () => {
       "185/65 R15",
     )
     expect(rows.map((row) => row.id)).toEqual([3, 1])
+  })
+
+  it("rejects a price CSV when any row is incomplete", () => {
+    const parsed = readPriceCsv("Size,Pattern,Invoice,RSP,Selling price\n185/65 R15,ZLX,5200,7200,6600\n205/55 R16,Primacy,bad,7200,6600\n")
+    expect(parsed.rows).toEqual([])
+    expect(parsed.error).toContain("every row")
   })
 })

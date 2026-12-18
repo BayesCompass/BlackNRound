@@ -13,9 +13,14 @@ export async function createProduct(body: {
   load_index: number
   speed_rating: string
   gst_code: string
-  invoice: number
-  rsp: number
-  selling: number
+  sku?: string
+  hsn?: string
+  extra_load?: boolean
+  basic_dealer_price?: number | null
+  invoice?: number | null
+  rsp?: number | null
+  mrp?: number | null
+  selling?: number | null
 }): Promise<Catalogue> {
   const response = await api.post<Catalogue>("/products", body)
   return response.data
@@ -23,9 +28,29 @@ export async function createProduct(body: {
 
 export async function updatePrices(
   productId: number,
-  body: { invoice?: number; rsp?: number; selling?: number; incentive?: number; incentive_on_bill?: boolean },
+  body: { invoice?: number; rsp?: number; selling?: number; basic_dealer_price?: number; mrp?: number; incentive?: number; incentive_on_bill?: boolean },
 ): Promise<Catalogue> {
   const response = await api.patch<Catalogue>(`/products/${productId}/prices`, body)
+  return response.data
+}
+
+export async function savePriceList(
+  brandCode: string,
+  body: {
+    effective_on: string
+    file_name: string
+    rows: { product_id: number; invoice?: number | null; rsp?: number | null; selling?: number | null; basic_dealer_price?: number | null; mrp?: number | null }[]
+  },
+): Promise<Catalogue> {
+  const response = await api.post<Catalogue>(`/products/brands/${brandCode}/price-lists`, body)
+  return response.data
+}
+
+export async function updateProductDiscount(
+  discountId: number,
+  body: { amount?: number; mode?: string; applies_to?: string },
+): Promise<Catalogue> {
+  const response = await api.patch<Catalogue>(`/products/discounts/${discountId}`, body)
   return response.data
 }
 
@@ -74,6 +99,24 @@ export async function createScheme(body: {
 
 export async function updateGst(code: string, body: { rate: number; hsn: string; effective_from: string }): Promise<Catalogue> {
   const response = await api.patch<Catalogue>(`/products/gst/${code}`, body)
+  return response.data
+}
+
+export async function previewProductImport(file: File): Promise<{
+  ready: { line: number; brand_code: string; size: string; pattern: string }[]
+  duplicates: { line: number; error: string }[]
+  errors: { line: number; error: string }[]
+}> {
+  const body = new FormData()
+  body.append("file", file)
+  const response = await api.post("/products/import/preview", body)
+  return response.data
+}
+
+export async function confirmProductImport(file: File): Promise<Catalogue> {
+  const body = new FormData()
+  body.append("file", file)
+  const response = await api.post<Catalogue>("/products/import", body)
   return response.data
 }
 

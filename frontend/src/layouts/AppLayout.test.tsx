@@ -4,7 +4,6 @@ import { MemoryRouter, Route, Routes } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "../auth/AuthContext"
 import { fetchSession, signOut } from "../services/auth"
-import { fetchBusiness } from "../services/settings"
 import type { SessionUser } from "../types/auth"
 import { AppLayout } from "./AppLayout"
 
@@ -17,16 +16,7 @@ vi.mock("../services/auth", () => ({
   changePassword: vi.fn(),
 }))
 
-vi.mock("../services/settings", async () => {
-  const actual = await vi.importActual<typeof import("../services/settings")>("../services/settings")
-  return {
-    ...actual,
-    fetchBusiness: vi.fn(),
-  }
-})
-
 const session = vi.mocked(fetchSession)
-const business = vi.mocked(fetchBusiness)
 const logout = vi.mocked(signOut)
 
 function owner(partial: Partial<SessionUser> = {}): SessionUser {
@@ -53,26 +43,15 @@ function owner(partial: Partial<SessionUser> = {}): SessionUser {
       manage_locations: true,
       manage_suppliers: true,
     },
+    trade_name: "Keane Tyres",
+    short_code: "KT",
+    logo: null,
     ...partial,
   }
 }
 
 function renderShell(user: SessionUser) {
   session.mockResolvedValue(user)
-  business.mockResolvedValue({
-    trade_name: "Keane Tyres",
-    legal_name: "Keane Tyres",
-    gstin: "32AAAAA0000A1Z5",
-    phone: "",
-    email: "",
-    address: "",
-    logo: null,
-    short_code: "KT",
-    home_state: "Kerala",
-    gst_filing: "Monthly",
-    ca_name: "",
-    ca_email: "",
-  })
   return render(
     <MemoryRouter initialEntries={["/"]}>
       <AuthProvider>
@@ -90,7 +69,6 @@ function renderShell(user: SessionUser) {
 describe("App layout account menu", () => {
   beforeEach(() => {
     session.mockReset()
-    business.mockReset()
     logout.mockReset()
   })
 

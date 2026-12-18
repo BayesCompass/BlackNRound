@@ -5,6 +5,7 @@ from app.auth.dependencies import require_action, require_owner
 from app.db.session import get_db
 from app.models.access import User
 from app.schemas.settings import (
+    BillingRulesUpdate,
     BusinessRead,
     BusinessUpdate,
     GstUpdate,
@@ -31,6 +32,20 @@ def update_business(
     actor: User = Depends(require_owner),
 ) -> dict:
     return settings_admin.update_business(db, actor, payload)
+
+
+@router.get("/settings/billing-rules")
+def read_billing_rules(db: Session = Depends(get_db), actor: User = Depends(require_owner)) -> dict:
+    return settings_admin.read_billing_rules(db, actor)
+
+
+@router.put("/settings/billing-rules")
+def update_billing_rules(
+    payload: BillingRulesUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_owner),
+) -> dict:
+    return settings_admin.update_billing_rules(db, actor, payload)
 
 
 @router.put("/settings/gst", response_model=BusinessRead)

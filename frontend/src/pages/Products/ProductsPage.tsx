@@ -1,20 +1,24 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
 import {
   addProductDiscount,
+  confirmProductImport,
   createProduct,
   createScheme,
+  previewProductImport,
   fetchCatalogue,
   removeProductDiscount,
   saveDiscounts,
+  savePriceList,
   saveServices,
   updateGst,
   updatePrices,
+  updateProductDiscount,
 } from "../../services/products"
 import type { Catalogue, DiscountItem, ProductItem, Subtab } from "../../types/products"
 import { errorMessage } from "../../utils/errors"
-import { SIZE_CHIPS, SIZE_GROUPS, SPEED_RATINGS, fileNotice, heat, percent, productsInSize, rupees } from "./productsView"
+import { SIZE_CHIPS, SIZE_GROUPS, SPEED_RATINGS, fileNotice, heat, percent, productsInSize, readPriceCsv, rupees } from "./productsView"
 
 const TABS: { id: Subtab; label: string }[] = [
   { id: "grid", label: "Price grid" },
@@ -29,7 +33,11 @@ export function ProductsPage() {
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [denied, setDenied] = useState(false)
-  const [tab, setTab] = useState<Subtab>("grid")
+  const [searchParams] = useSearchParams()
+  const requestedTab = searchParams.get("tab")
+  const [tab, setTab] = useState<Subtab>(
+    requestedTab === "pl" || requestedTab === "sch" || requestedTab === "prod" || requestedTab === "gst" ? requestedTab : "grid",
+  )
   const [toast, setToast] = useState<string | null>(null)
   const [size, setSize] = useState("185/65 R15")
   const [brand, setBrand] = useState("MRF")
@@ -115,7 +123,8 @@ export function ProductsPage() {
               onBrand={setListBrand}
               onSave={(productId, body) => run(() => updatePrices(productId, body))}
               onServices={(services, rule) => run(() => saveServices(services, rule))}
-              onFile={() => setToast(fileNotice())}
+              onList={(body) => run(() => savePriceList(listBrand, body))}
+              onNotice={(message) => setToast(message)}
             />
           ) : null}
           {tab === "sch" ? (
@@ -126,11 +135,12 @@ export function ProductsPage() {
               onSaveDiscounts={(rows) => run(() => saveDiscounts(brand, rows))}
               onAddDiscount={(body) => run(() => addProductDiscount(body))}
               onRemove={(id) => run(() => removeProductDiscount(id))}
+              onEditDiscount={(id, body) => run(() => updateProductDiscount(id, body))}
               onIncentive={(id, body) => run(() => updatePrices(id, body))}
               onScheme={(body) => run(() => createScheme(body))}
             />
           ) : null}
-          {tab === "prod" ? <Products catalogue={catalogue} onCreate={(body) => run(() => createProduct(body))} /> : null}
+          {tab === "prod" ? <Products catalogue={catalogue} onCreate={(body) => run(() => createProduct(body))} onImported={(next) => apply(next)} /> : null}
           {tab === "gst" ? <GstRates catalogue={catalogue} onSave={(code, body) => run(() => updateGst(code, body))} /> : null}
         </>
       ) : null}
@@ -151,7 +161,7 @@ function PriceGrid({
   onOpen: (tab: Subtab, brand: string) => void
 }) {
   const rows = productsInSize(catalogue.products, size)
-  const prices = rows.map((row) => row.selling)
+  const prices = rows.flatMap((row) => (row.selling == null ? [] : [row.selling]))
   const low = prices.length ? Math.min(...prices) : 0
   const high = prices.length ? Math.max(...prices) : 0
   const best = rows[0]
@@ -237,6 +247,7 @@ function PriceGrid({
                       <td>
                         <b className="num">{rupees(row.cost.true_margin)}</b>{" "}
                         <span className="pill" style={{ background: heat(row.cost.true_margin_pct, 0.08, 0.22), color: "var(--fg)" }}>{percent(row.cost.true_margin_pct)}</span>
+                        <div className="note">{row.cost.true_margin > 0 ? `${percent(row.cost.off_amount / row.cost.true_margin, 0)} of it comes after the bill` : ""}</div>
                       </td>
                     </>
                   ) : null}
@@ -247,7 +258,7 @@ function PriceGrid({
           </table>
         </div>
         {rows.length === 0 ? <div className="note" style={{ padding: 12 }}>No products in this size yet. Add one under Products.</div> : null}
-        {catalogue.see_cost ? <p className="note">On bill lowers the invoice you pay now; off bill comes back later as credit notes. Margin today = selling price − NLC on bill; true margin = selling price − true NLC. Scheme target payouts are not included. Stock is the unsold quantity of posted lots. Sold in 90 days stays at 0 until billing.</p> : null}
+        {catalogue.see_cost ? <p className="note">On bill lowers the invoice you pay now; off bill comes back later as credit notes. Margin today = selling price − NLC on bill; true margin = selling price − true NLC. Scheme target payouts are not included. Stock is the unsold quantity of posted lots. Sold in 90 days counts tyres on saved bills.</p> : null}
       </div>
       {catalogue.see_margin && known.length > 0 ? (
         <div className="card" style={{ marginTop: 18 }}>
@@ -292,19 +303,35 @@ function PriceLists({
   onBrand,
   onSave,
   onServices,
-  onFile,
+  onList,
+  onNotice,
 }: {
   catalogue: Catalogue
   brand: string
   onBrand: (code: string) => void
-  onSave: (productId: number, body: { invoice?: number; rsp?: number; selling?: number }) => void
+  onSave: (productId: number, body: { invoice?: number; rsp?: number; selling?: number; basic_dealer_price?: number; mrp?: number }) => void
   onServices: (services: Catalogue["services"], rule: Catalogue["free_rule"]) => void
-  onFile: () => void
+  onList: (body: { effective_on: string; file_name: string; rows: { product_id: number; invoice?: number | null; rsp?: number | null; selling?: number | null; basic_dealer_price?: number | null; mrp?: number | null }[] }) => void
+  onNotice: (message: string) => void
 }) {
   const chosen = catalogue.brands.find((item) => item.code === brand) ?? catalogue.brands[0]
   const versions = catalogue.versions.filter((row) => row.brand_code === chosen?.code)
-  const current = versions.find((row) => row.current)
   const products = catalogue.products.filter((row) => row.brand_code === chosen?.code).slice().sort((left, right) => left.size.localeCompare(right.size))
+  const change = catalogue.price_changes.find((row) => row.brand_code === chosen?.code)
+  const nextVersion = Math.max(0, ...versions.map((row) => row.version)) + 1
+  const [showAll, setShowAll] = useState(false)
+  const [effective, setEffective] = useState("")
+  const [fileName, setFileName] = useState("Entered in the shop")
+  const [review, setReview] = useState<{ product_id: number; size: string; pattern: string; invoice: number | null; rsp: number | null; selling: number | null }[] | null>(null)
+  const priceRows = () => products.map((row) => ({
+    product_id: row.id,
+    invoice: row.invoice ?? null,
+    rsp: row.rsp ?? null,
+    selling: row.selling ?? null,
+    basic_dealer_price: row.basic_dealer_price ?? null,
+    mrp: row.mrp ?? null,
+  }))
+  const shown = showAll ? products : products.slice(0, 12)
   return (
     <>
       <div className="kpis">
@@ -323,7 +350,7 @@ function PriceLists({
         <div className="card">
           <h3>Upload new {chosen?.name} price list</h3>
           <div className="drop">
-            <div>Drop the brand’s PDF or Excel here. It’s read into the table for you to check, then saved as v{(current?.version ?? 0) + 1} with an effective date.</div>
+            <div>{fileNotice()} The checked list is saved as v{nextVersion} with an effective date.</div>
             <label className="btn">
               Choose file
               <input
@@ -332,11 +359,66 @@ function PriceLists({
                 accept=".pdf,.xlsx,.xls,.csv,image/*"
                 hidden
                 onChange={(event) => {
+                  const file = event.target.files?.[0]
                   event.target.value = ""
-                  onFile()
+                  if (!file) {
+                    return
+                  }
+                  if (!file.name.toLowerCase().endsWith(".csv")) {
+                    onNotice("This file cannot be read here. Edit the prices in the table, then save them as the next version.")
+                    return
+                  }
+                  void file.text().then((text) => {
+                    const parsed = readPriceCsv(text)
+                    if (parsed.error) {
+                      onNotice(parsed.error)
+                      return
+                    }
+                    const rows = parsed.rows.flatMap((draft) => {
+                      const match = products.find((row) => row.size === draft.size && row.pattern.toLowerCase() === draft.pattern.toLowerCase())
+                      if (!match || match.invoice === undefined || match.rsp === undefined) {
+                        return []
+                      }
+                      return [{ product_id: match.id, size: match.size, pattern: match.pattern, invoice: draft.invoice, rsp: draft.rsp, selling: draft.selling }]
+                    })
+                    if (rows.length !== parsed.rows.length || rows.length !== products.length) {
+                      onNotice("The CSV must match every product on this brand’s price list. Nothing was saved.")
+                      return
+                    }
+                    setFileName(file.name)
+                    setReview(rows)
+                  })
                 }}
               />
             </label>
+            {catalogue.can_change_prices ? (
+              <div className="form" style={{ marginTop: 12 }}>
+                <Field label="Effective date"><input id="pl-eff" type="date" value={effective} onChange={(event) => setEffective(event.target.value)} /></Field>
+                <div className="f"><label>&nbsp;</label><button type="button" className="btn pri" onClick={() => {
+                  if (!effective) {
+                    onNotice("Enter the effective date.")
+                    return
+                  }
+                  const rows = review
+                    ? review.map((row) => ({ product_id: row.product_id, invoice: row.invoice, rsp: row.rsp, selling: row.selling }))
+                    : priceRows()
+                  onList({ effective_on: effective, file_name: fileName, rows })
+                  setReview(null)
+                }}>Save as v{nextVersion}</button></div>
+              </div>
+            ) : null}
+            {review ? (
+              <div className="tw" style={{ marginTop: 12 }}>
+                <table>
+                  <thead><tr><th>Size</th><th>Pattern</th><th className="n">Invoice</th><th className="n">RSP</th><th className="n">Selling price</th></tr></thead>
+                  <tbody>
+                    {review.map((row) => (
+                      <tr key={row.product_id}><td>{row.size}</td><td>{row.pattern}</td><td className="n">{rupees(row.invoice)}</td><td className="n">{rupees(row.rsp)}</td><td className="n">{rupees(row.selling)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="card">
@@ -367,22 +449,50 @@ function PriceLists({
             <thead>
               <tr>
                 <th>Size</th><th>Pattern</th>
+                {catalogue.see_cost ? <th className="n">Basic / dealer</th> : null}
                 {catalogue.see_cost ? <th className="n">Invoice</th> : null}
                 {catalogue.see_cost ? <th className="n">RSP</th> : null}
+                {catalogue.see_cost ? <th className="n">MRP</th> : null}
                 <th className="n">Selling price</th>
                 {catalogue.see_margin ? <th className="n">True margin</th> : null}
               </tr>
             </thead>
             <tbody>
-              {products.map((row) => (
+              {shown.map((row) => (
                 <PriceRow key={row.id} product={row} editable={catalogue.can_change_prices} seeCost={catalogue.see_cost} seeMargin={catalogue.see_margin} onSave={onSave} />
               ))}
             </tbody>
           </table>
         </div>
+        {products.length > 12 ? <button type="button" className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setShowAll((open) => !open)}>{showAll ? "Show fewer" : `Show all ${products.length}`}</button> : null}
         {products.length === 0 ? <div className="empty">No {chosen?.name} products yet.</div> : null}
       </div>
-      {versions.length > 1 ? null : <div className="card" style={{ marginTop: 16 }}><div className="empty">Only one version so far. The next upload shows old and new prices side by side.</div></div>}
+      {change && catalogue.see_cost ? (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3>What changed: v{change.from_version} → v{change.to_version} <small>from {change.effective_on}</small></h3>
+          <div className="tw">
+            <table>
+              <thead><tr><th>Size</th><th className="n">Old invoice</th><th className="n">New invoice</th><th className="n">Change</th><th className="n">Old RSP</th><th className="n">New RSP</th></tr></thead>
+              <tbody>
+                {change.rows.map((row) => (
+                  <tr key={`${row.size}-${row.pattern}`}>
+                    <td>{row.size}</td>
+                    <td className="n">{rupees(row.old_invoice)}</td>
+                    <td className="n">{rupees(row.new_invoice)}</td>
+                    <td className={`n ${row.change_pct > 0 ? "dn" : "up"}`}>{row.change_pct >= 0 ? "+" : ""}{percent(row.change_pct)}</td>
+                    <td className="n">{rupees(row.old_rsp)}</td>
+                    <td className="n">{rupees(row.new_rsp)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="card" style={{ marginTop: 16 }}>
+          <div className="empty">{versions.length < 2 ? "Only one version so far. The next upload shows old and new prices side by side." : catalogue.see_cost ? "The earlier list has no stored prices, so old and new cannot be compared." : "Invoice and RSP changes are shown to roles that can see cost."}</div>
+        </div>
+      )}
       <h2 className="sec">Service price list <small>rates by car type and the free-service rule</small></h2>
       <ServicePrices catalogue={catalogue} onSave={onServices} />
     </>
@@ -400,26 +510,28 @@ function PriceRow({
   editable: boolean
   seeCost: boolean
   seeMargin: boolean
-  onSave: (productId: number, body: { invoice?: number; rsp?: number; selling?: number }) => void
+  onSave: (productId: number, body: { invoice?: number; rsp?: number; selling?: number; basic_dealer_price?: number; mrp?: number }) => void
 }) {
   return (
     <tr>
       <td><b>{product.size}</b></td>
       <td className="sub">{product.pattern}</td>
-      {seeCost ? <td className="n"><MoneyBox value={product.invoice ?? 0} editable={editable} label={`Invoice ${product.size}`} onCommit={(value) => onSave(product.id, { invoice: value })} /></td> : null}
-      {seeCost ? <td className="n"><MoneyBox value={product.rsp ?? 0} editable={editable} label={`RSP ${product.size}`} onCommit={(value) => onSave(product.id, { rsp: value })} /></td> : null}
+      {seeCost ? <td className="n"><MoneyBox value={product.basic_dealer_price ?? null} editable={editable} label={`Basic price ${product.size}`} onCommit={(value) => onSave(product.id, { basic_dealer_price: value })} /></td> : null}
+      {seeCost ? <td className="n"><MoneyBox value={product.invoice ?? null} editable={editable} label={`Invoice ${product.size}`} onCommit={(value) => onSave(product.id, { invoice: value })} /></td> : null}
+      {seeCost ? <td className="n"><MoneyBox value={product.rsp ?? null} editable={editable} label={`RSP ${product.size}`} onCommit={(value) => onSave(product.id, { rsp: value })} /></td> : null}
+      {seeCost ? <td className="n">{!editable && product.mrp == null ? "Not available" : <MoneyBox value={product.mrp ?? null} editable={editable} label={`MRP ${product.size}`} onCommit={(value) => onSave(product.id, { mrp: value })} />}</td> : null}
       <td className="n"><MoneyBox value={product.selling} editable={editable} label={`Selling price ${product.size}`} onCommit={(value) => onSave(product.id, { selling: value })} /></td>
       {seeMargin ? <td className="n">{product.cost ? percent(product.cost.true_margin_pct) : "—"}</td> : null}
     </tr>
   )
 }
 
-function MoneyBox({ value, editable, label, onCommit }: { value: number; editable: boolean; label: string; onCommit: (value: number) => void }) {
+function MoneyBox({ value, editable, label, onCommit }: { value: number | null; editable: boolean; label: string; onCommit: (value: number) => void }) {
   const [text, setText] = useState<string | null>(null)
   if (!editable) {
     return <>{rupees(value)}</>
   }
-  const shown = text ?? String(value)
+  const shown = text ?? (value == null ? "" : String(value))
   return (
     <input
       className="cell n"
@@ -533,6 +645,7 @@ function ServicePrices({ catalogue, onSave }: { catalogue: Catalogue; onSave: (s
           />
         </div>
         <p className="note">On the purchase bill these services are free. After that, each one is free once more within the window, on a service bill. The service bill checks this automatically.</p>
+        <p className="note" style={{ marginTop: 10 }}>Free services still show on the bill at ₹0, with their price-list value recorded, so you can see how much is given away.</p>
       </div>
     </div>
   )
@@ -545,6 +658,7 @@ function Schemes({
   onSaveDiscounts,
   onAddDiscount,
   onRemove,
+  onEditDiscount,
   onIncentive,
   onScheme,
 }: {
@@ -554,6 +668,7 @@ function Schemes({
   onSaveDiscounts: (rows: { id: number; mode: string; value: number; applies_to: string; get_count: number }[]) => void
   onAddDiscount: (body: { brand_code: string; name: string; applies_to: string; amount: number; unit: string; mode: string; starts_on: string | null; ends_on: string | null }) => void
   onRemove: (id: number) => void
+  onEditDiscount: (id: number, body: { amount?: number; mode?: string; applies_to?: string }) => void
   onIncentive: (id: number, body: { incentive?: number; incentive_on_bill?: boolean }) => void
   onScheme: (body: { brand_code: string; name: string; starts_on: string; ends_on: string; target_type: string; target: number; benefit: string; benefit_value: number; gift: string; last_year_achieved: number }) => void
 }) {
@@ -571,8 +686,8 @@ function Schemes({
   const onBill = general.filter((row) => row.mode === "on" && row.kind !== "fg" && row.value).reduce((sum, row) => sum + row.value, 0)
   const afterBill = general.filter((row) => row.mode === "after" && row.value).reduce((sum, row) => sum + row.value, 0)
   const free = general.find((row) => row.kind === "fg")
-  const quarter = running.find((row) => row.name.toLowerCase().includes("quarter"))
-  const year = running.find((row) => row.name.toLowerCase().includes("year"))
+  const quarter = running.find((row) => row.period_kind !== "year")
+  const year = running.find((row) => row.period_kind === "year")
 
   function begin(which: "g" | "p") {
     setDraft(general.map((row) => ({ ...row })))
@@ -621,6 +736,11 @@ function Schemes({
         <h3>
           Product discounts <small>for one product or a group of sizes</small>
           <span className="sp" />
+          {catalogue.can_change_prices && catalogue.see_cost ? (
+            editing === "p" ? (
+              <button type="button" className="btn ghost sm" onClick={() => setEditing(null)}>Done</button>
+            ) : <button type="button" className="btn sm" onClick={() => setEditing("p")}>Edit</button>
+          ) : null}
           {catalogue.can_change_prices ? <button type="button" className="btn pri sm" onClick={() => setShowAdd((open) => !open)}>+ Add product discount</button> : null}
         </h3>
         {showAdd ? <ProductDiscountForm brand={code} products={catalogue.products.filter((row) => row.brand_code === code)} onSave={onAddDiscount} /> : null}
@@ -635,7 +755,14 @@ function Schemes({
                   <td>
                     {editing === "p" ? <input className="cell n" aria-label={`Incentive ${row.size}`} defaultValue={row.incentive} onBlur={(event) => onIncentive(row.id, { incentive: Number(event.target.value) || 0 })} /> : `${rupees(row.incentive ?? 0)} a tyre`}
                   </td>
-                  <td>{row.incentive_on_bill ? "On the bill" : "After the bill"}</td>
+                  <td>
+                    {editing === "p" ? (
+                      <select aria-label={`Incentive when ${row.size}`} defaultValue={row.incentive_on_bill ? "On bill" : "After bill"} onChange={(event) => onIncentive(row.id, { incentive_on_bill: event.target.value === "On bill" })}>
+                        <option>On bill</option>
+                        <option>After bill</option>
+                      </select>
+                    ) : row.incentive_on_bill ? "On the bill" : "After the bill"}
+                  </td>
                   <td className="sub">Always</td>
                   {catalogue.can_change_prices ? <td></td> : null}
                 </tr>
@@ -644,11 +771,29 @@ function Schemes({
               {productDiscounts.map((row) => (
                 <tr key={row.id}>
                   <td><b>{row.name}</b></td>
-                  <td>{appliesLabel(row.applies_to, catalogue.products)}</td>
-                  <td>{catalogue.see_cost ? (row.unit === "%" ? `${row.value}%` : `${rupees(row.value)} a tyre`) : "—"}</td>
-                  <td>{row.mode === "on" ? "On the bill" : "After the bill"}</td>
+                  <td>
+                    {editing === "p" && catalogue.see_cost ? (
+                      <select aria-label={`${row.name} product`} defaultValue={row.applies_to} onChange={(event) => onEditDiscount(row.id, { applies_to: event.target.value })}>
+                        {SIZE_GROUPS.map((group) => <option key={group} value={group}>{group === "All SKUs" ? "All sizes" : group}</option>)}
+                        {catalogue.products.filter((product) => product.brand_code === code).map((product) => <option key={product.id} value={`sku:${product.id}`}>{product.size} · {product.pattern}</option>)}
+                      </select>
+                    ) : appliesLabel(row.applies_to, catalogue.products)}
+                  </td>
+                  <td>
+                    {editing === "p" && catalogue.see_cost ? (
+                      <input className="cell n" aria-label={`${row.name} amount`} defaultValue={row.value} onBlur={(event) => onEditDiscount(row.id, { amount: Number(event.target.value) || 0 })} />
+                    ) : catalogue.see_cost ? (row.unit === "%" ? `${row.value}%` : `${rupees(row.value)} a tyre`) : "—"}
+                  </td>
+                  <td>
+                    {editing === "p" ? (
+                      <select aria-label={`${row.name} when`} defaultValue={row.mode === "on" ? "On bill" : "After bill"} onChange={(event) => onEditDiscount(row.id, { mode: event.target.value })}>
+                        <option>On bill</option>
+                        <option>After bill</option>
+                      </select>
+                    ) : row.mode === "on" ? "On the bill" : "After the bill"}
+                  </td>
                   <td className="sub">{row.starts_on || row.ends_on ? `${row.starts_on ?? "…"} – ${row.ends_on ?? "…"}` : "Always"}</td>
-                  {catalogue.can_change_prices ? <td><button type="button" className="btn ghost sm" onClick={() => onRemove(row.id)}>Remove</button></td> : null}
+                  {catalogue.can_change_prices && editing === "p" ? <td><button type="button" className="btn ghost sm" onClick={() => onRemove(row.id)}>Remove</button></td> : catalogue.can_change_prices ? <td></td> : null}
                 </tr>
               ))}
             </tbody>
@@ -660,18 +805,50 @@ function Schemes({
       <div className="kpis">
         <div className="kpi"><div className="lbl">Targets completed</div><div className="v">{closed.filter((row) => row.hit).length} of {closed.length}</div><div className="s">{closed.length ? "ended targets that were hit" : "none ended yet"}</div></div>
         <div className="kpi"><div className="lbl">Earned</div><div className="v">{rupees(closed.reduce((sum, row) => sum + row.earned, 0))}</div><div className="s">from targets hit</div></div>
-        <div className="kpi"><div className="lbl">Realised</div><div className="v">{rupees(schemes.reduce((sum, row) => sum + row.received, 0))}</div><div className="s">all received</div></div>
+        <div className="kpi"><div className="lbl">Realised</div><div className="v">{rupees(schemes.reduce((sum, row) => sum + row.received, 0))}</div><div className="s">{schemes.reduce((sum, row) => sum + row.to_come, 0) > 0.5 ? `${rupees(schemes.reduce((sum, row) => sum + row.to_come, 0))} not yet received` : "all received"}</div></div>
       </div>
       <div className="lbl" style={{ margin: "4px 0 8px" }}>Running now</div>
+      {closed.length > 0 ? (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <h3>Completed <small>ended targets and their payout</small></h3>
+          <div className="tw">
+            <table>
+              <thead><tr><th>Target</th><th>Period</th><th className="n">Achieved</th><th>Result</th><th className="n">Earned</th><th className="n">Received</th><th className="n">Still to come</th></tr></thead>
+              <tbody>
+                {closed.map((row) => (
+                  <tr key={row.id}>
+                    <td><b>{row.name}</b></td>
+                    <td className="sub">{row.period}</td>
+                    <td className="n">{row.target_type === "Tyres" ? `${row.achieved} of ${row.target} tyres` : `${rupees(row.achieved)} of ${rupees(row.target)}`}</td>
+                    <td>{row.hit ? <span className="pill p-blue">Hit</span> : <span className="pill p-red">Missed</span>}</td>
+                    <td className="n">{rupees(row.earned)}</td>
+                    <td className="n">{rupees(row.received)}</td>
+                    <td className="n">{row.to_come > 0 ? rupees(row.to_come) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
       {running.length === 0 ? <div className="card"><div className="empty">No scheme is running. Add one when the brand confirms a target. Progress counts posted inward purchases.</div></div> : (
         <div className="g2">
           {running.map((row) => (
             <div key={row.id} className="card">
-              <div className="lbl">{row.period}</div>
-              <h3 style={{ margin: "4px 0 0" }}>{row.name}</h3>
-              <p><b>{percent(row.progress, 0)}</b> · {row.target_type === "Tyres" ? `${row.achieved} of ${row.target} tyres` : `${rupees(row.achieved)} of ${rupees(row.target)}`}</p>
+              <div className="row">
+                <div>
+                  <div className="lbl">{row.period}</div>
+                  <h3 style={{ margin: "4px 0 0" }}>{row.name}</h3>
+                </div>
+                <span className="sp" />
+                <span className={`pill ${row.on_pace >= 1 ? "p-blue" : row.on_pace >= 0.85 ? "p-amber" : "p-red"}`}>{row.on_pace >= 1 ? "On pace" : row.on_pace >= 0.85 ? "Close" : "Behind"}</span>
+              </div>
+              <p><b>{percent(row.progress, 0)}</b> · {row.target_type === "Tyres" ? `${row.achieved} of ${row.target} tyres` : `${rupees(row.achieved)} of ${rupees(row.target)}`} · on pace for {percent(row.on_pace, 0)}</p>
+              <p>Remaining <b>{row.hit ? "Done" : row.target_type === "Tyres" ? `${row.remaining} tyres` : rupees(row.remaining)}</b></p>
               <p className="note">{row.days_left} days left · achievement counts posted inward purchases of this brand.</p>
-              <p className="note">If hit: {rupees(row.if_hit)}{row.gift ? ` · ${row.gift}` : ""}</p>
+              <p className="note">Benefit {row.benefit_type === "%" ? `${row.benefit_value}% of value` : `₹${row.benefit_value} a tyre`} · Gift {row.gift || "—"}</p>
+              <p className="note">If hit: {rupees(row.if_hit)} · Received {rupees(row.received)} · Still to come {row.to_come ? rupees(row.to_come) : "—"}</p>
+              <p className="note">Last year {row.target_type === "Tyres" ? `${row.last_year_achieved} tyres` : rupees(row.last_year_achieved)}</p>
             </div>
           ))}
         </div>
@@ -822,21 +999,28 @@ function appliesLabel(value: string, products: ProductItem[]): string {
   return value === "All SKUs" ? "All sizes" : value
 }
 
-function Products({ catalogue, onCreate }: { catalogue: Catalogue; onCreate: (body: { brand_code: string; size: string; pattern: string; load_index: number; speed_rating: string; gst_code: string; invoice: number; rsp: number; selling: number }) => void }) {
+function Products({ catalogue, onCreate, onImported }: { catalogue: Catalogue; onCreate: (body: { brand_code: string; size: string; pattern: string; load_index: number; speed_rating: string; gst_code: string; sku?: string; extra_load?: boolean; basic_dealer_price?: number | null; invoice?: number | null; rsp?: number | null; mrp?: number | null; selling?: number | null }) => void; onImported: (catalogue: Catalogue) => void }) {
   const [brand, setBrand] = useState("All brands")
   const [size, setSize] = useState("All sizes")
+  const [query, setQuery] = useState("")
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<ProductItem | null>(null)
   const [pattern, setPattern] = useState("")
   const [load, setLoad] = useState("")
   const [speed, setSpeed] = useState("H")
   const [gst, setGst] = useState("car")
+  const [sku, setSku] = useState("")
+  const [extraLoad, setExtraLoad] = useState(false)
+  const [basic, setBasic] = useState("")
   const [invoice, setInvoice] = useState("")
   const [rsp, setRsp] = useState("")
+  const [mrp, setMrp] = useState("")
   const [selling, setSelling] = useState("")
+  const optionalPrice = (value: string) => (value.trim() ? Number(value) : null)
   const [newBrand, setNewBrand] = useState(catalogue.brands[0]?.code ?? "MRF")
   const [newSize, setNewSize] = useState(catalogue.sizes[0]?.label ?? "")
-  const visible = catalogue.products.filter((row) => (brand === "All brands" || row.brand_name === brand) && (size === "All sizes" || row.size === size))
+  const needle = query.trim().toLowerCase()
+  const visible = catalogue.products.filter((row) => (brand === "All brands" || row.brand_name === brand) && (size === "All sizes" || row.size === size) && (!needle || `${row.brand_name} ${row.pattern} ${row.size}`.toLowerCase().includes(needle)))
   const below = catalogue.products.filter((row) => row.below).length
   const tyreGst = catalogue.gst.filter((row) => !row.is_service)
   return (
@@ -850,6 +1034,7 @@ function Products({ catalogue, onCreate }: { catalogue: Catalogue; onCreate: (bo
           <span className="sp" />
           {catalogue.can_change_prices ? <button type="button" className="btn pri sm" onClick={() => setAdding((openForm) => !openForm)}>+ Add product</button> : null}
         </div>
+        {catalogue.can_change_prices ? <ProductImport onImported={onImported} /> : null}
         {adding ? (
           <>
             <div className="form" style={{ marginTop: 12 }}>
@@ -859,16 +1044,21 @@ function Products({ catalogue, onCreate }: { catalogue: Catalogue; onCreate: (bo
               <Field label="Load index"><input id="ap-li" inputMode="numeric" placeholder="88" value={load} onChange={(event) => setLoad(event.target.value)} /></Field>
               <Field label="Speed rating"><select id="ap-sr" value={speed} onChange={(event) => setSpeed(event.target.value)}>{SPEED_RATINGS.map((rating) => <option key={rating}>{rating}</option>)}</select></Field>
               <Field label="GST category"><select id="ap-cat" value={gst} onChange={(event) => setGst(event.target.value)}>{tyreGst.map((row) => <option key={row.code} value={row.code}>{row.name} · {row.rate}%</option>)}</select></Field>
+              <Field label="Source SKU"><input id="ap-sku" value={sku} onChange={(event) => setSku(event.target.value)} /></Field>
+              <Field label="Extra load (XL)"><label><input id="ap-xl" type="checkbox" checked={extraLoad} onChange={(event) => setExtraLoad(event.target.checked)} /> XL</label></Field>
+              <Field label="Basic / dealer price (₹)"><input id="ap-basic" inputMode="numeric" value={basic} onChange={(event) => setBasic(event.target.value)} /></Field>
               <Field label="Invoice price (₹, ex-GST)"><input id="ap-inv" inputMode="numeric" value={invoice} onChange={(event) => setInvoice(event.target.value)} /></Field>
               <Field label="RSP (₹, ex-GST)"><input id="ap-rsp" inputMode="numeric" value={rsp} onChange={(event) => setRsp(event.target.value)} /></Field>
+              <Field label="MRP (₹)"><input id="ap-mrp" inputMode="numeric" value={mrp} onChange={(event) => setMrp(event.target.value)} /></Field>
               <Field label="Selling price (₹, ex-GST)"><input id="ap-mop" inputMode="numeric" value={selling} onChange={(event) => setSelling(event.target.value)} /></Field>
-              <div className="f"><label>&nbsp;</label><button type="button" className="btn pri" onClick={() => onCreate({ brand_code: newBrand, size: newSize, pattern, load_index: Number(load) || 0, speed_rating: speed, gst_code: gst, invoice: Number(invoice) || 0, rsp: Number(rsp) || 0, selling: Number(selling) || 0 })}>Save product</button></div>
+              <div className="f"><label>&nbsp;</label><button type="button" className="btn pri" onClick={() => onCreate({ brand_code: newBrand, size: newSize, pattern, load_index: Number(load) || 0, speed_rating: speed, gst_code: gst, sku: sku.trim() || undefined, extra_load: extraLoad, basic_dealer_price: optionalPrice(basic), invoice: optionalPrice(invoice), rsp: optionalPrice(rsp), mrp: optionalPrice(mrp), selling: optionalPrice(selling) })}>Save product</button></div>
             </div>
             <p className="note">Tread, warranty and claimed life come from the brand’s details. Type a size if it is not in the list yet. Stock comes in through Inward; discounts from Schemes apply automatically.</p>
           </>
         ) : null}
       </div>
       <div className="form">
+        <Field label="Search"><input id="pr-search" aria-label="Search" value={query} placeholder="Brand, pattern or size" onChange={(event) => setQuery(event.target.value)} /></Field>
         <Field label="Brand"><select id="pr-brand" value={brand} onChange={(event) => setBrand(event.target.value)}><option>All brands</option>{catalogue.brands.map((row) => <option key={row.code}>{row.name}</option>)}</select></Field>
         <Field label="Size"><select id="pr-size" value={size} onChange={(event) => setSize(event.target.value)}><option>All sizes</option>{catalogue.sizes.map((row) => <option key={row.label}>{row.label}</option>)}</select></Field>
         <Field label="Fits car"><select id="pr-model" defaultValue="Any car"><option>Any car</option></select></Field>
@@ -885,14 +1075,14 @@ function Products({ catalogue, onCreate }: { catalogue: Catalogue; onCreate: (bo
                     <td>
                       <span className="dotb" style={{ background: row.color }} /><b>{row.brand_name} {row.pattern}</b>
                       {row.added_by_shop ? <span className="pill p-amber"> Added by shop</span> : null}
-                      <div className="note">{row.size} · Radial · Tubeless</div>
+                      <div className="note">{row.size} · Radial · Tubeless{row.sku ? ` · ${row.sku}` : ""}{row.extra_load ? " · XL" : ""}</div>
                     </td>
                     <td className="note">—</td>
                     <td>{row.load_index} {row.speed_rating}{row.below ? <span className="pill p-red"> Below {row.required_load} {row.required_speed}</span> : null}</td>
                     <td>{claims?.tread || "—"}</td>
                     <td className="n">{claims?.warranty_years ? `${claims.warranty_years} yrs` : "—"}</td>
                     <td className="n">{claims?.claimed_km ? `${claims.claimed_km / 1000}k km` : "—"}</td>
-                    <td className="n">{rupees(row.mrp_incl)}</td>
+                    <td className="n">{row.mrp == null ? "Not available" : rupees(row.mrp)}</td>
                   </tr>
                 )
               })}
@@ -935,14 +1125,21 @@ function ProductDialog({ product, catalogue, onClose }: { product: ProductItem; 
             <p>Load index · speed {product.load_index} · {product.speed_rating}{product.below ? ` · size needs ${product.required_load} ${product.required_speed}` : ""}</p>
             <p>Construction Radial · Tubeless</p>
             <p>Tread pattern {brand?.tread || "—"}</p>
+            <p>Fits —</p>
+            <p>Warranty {brand?.warranty_years ? `${brand.warranty_years} years` : "—"}</p>
+            <p>Claimed life {brand?.claimed_km ? `${brand.claimed_km.toLocaleString("en-IN")} km` : "—"}</p>
           </div>
           <div>
             <div className="lbl">Tax and price</div>
             <p>GST category {product.gst_name}</p>
             <p>HSN · GST {product.hsn} · {product.gst_rate}%</p>
-            <p>MRP (incl. GST) {rupees(product.mrp_incl)}</p>
-            <p>Our selling price {rupees(product.selling_incl)}</p>
+            <p>MRP {product.mrp == null ? "Not available" : rupees(product.mrp)}</p>
+            {product.rsp_incl != null ? <p>RSP incl. GST {rupees(product.rsp_incl)}</p> : null}
+            <p>Our selling price {product.selling_incl == null ? "Not set in Price lists" : rupees(product.selling_incl)}</p>
+            {product.sku ? <p>Source SKU {product.sku}</p> : null}
+            {product.extra_load ? <p>Extra load XL</p> : null}
             <p>Price list {version ? `v${version.version} from ${version.effective_on}` : "—"}</p>
+            <p>Name in Tally {product.brand_name} {product.pattern} {product.size}</p>
           </div>
         </div>
         <p className="note">Changes to these details come from {product.brand_name}. If something is wrong, report it to the brand rep or Black’N’Round support. Brand claims and the car list are not on file.</p>
@@ -1017,6 +1214,56 @@ function GstRates({ catalogue, onSave }: { catalogue: Catalogue; onSave: (code: 
         </div>
       ) : null}
     </>
+  )
+}
+
+function ProductImport({ onImported }: { onImported: (catalogue: Catalogue) => void }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<{ ready: { line: number; brand_code: string; size: string; pattern: string }[]; updates?: { line: number }[]; duplicates: { line: number; error: string }[]; errors: { line: number; error: string }[] } | null>(null)
+  const [problem, setProblem] = useState("")
+  return (
+    <div style={{ marginTop: 12 }}>
+      <label className="btn sm">
+        Choose product CSV
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          hidden
+          onChange={(event) => {
+            const next = event.target.files?.[0] ?? null
+            setFile(next)
+            setPreview(null)
+            setProblem("")
+            if (!next) return
+            void previewProductImport(next)
+              .then(setPreview)
+              .catch((error: unknown) => setProblem(errorMessage(error, "The product file could not be read.")))
+          }}
+        />
+      </label>
+      {problem ? <p className="note">{problem}</p> : null}
+      {preview ? (
+        <div className="note" style={{ marginTop: 8 }}>
+          {preview.ready.length} ready · {preview.updates?.length ?? 0} updates · {preview.duplicates.length} existing · {preview.errors.length} errors
+          {preview.errors.concat(preview.duplicates).slice(0, 6).map((row) => (
+            <div key={`${row.line}-${row.error}`}>Line {row.line}: {row.error}</div>
+          ))}
+          <button
+            className="btn pri sm"
+            type="button"
+            disabled={!file || (preview.ready.length === 0 && (preview.updates?.length ?? 0) === 0) || preview.errors.length > 0}
+            onClick={() => {
+              if (!file) return
+              void confirmProductImport(file)
+                .then(onImported)
+                .catch((error: unknown) => setProblem(errorMessage(error, "The products were not imported.")))
+            }}
+          >
+            Import {preview.ready.length + (preview.updates?.length ?? 0)} products
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 

@@ -1,6 +1,7 @@
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Filing = Literal["Monthly", "Quarterly"]
 
@@ -139,3 +140,23 @@ class WizardFinish(BaseModel):
     @classmethod
     def strip_godowns(cls, value: list[str]) -> list[str]:
         return [item.strip() for item in value if item.strip()]
+
+
+class BillingRulesUpdate(BaseModel):
+    bill_prefix: str = Field(max_length=24)
+    next_bill_number: int = Field(ge=1, le=999999)
+    bill_footer: str = Field(max_length=240)
+    owner_percent: Decimal = Field(ge=0, le=50, max_digits=5, decimal_places=2)
+    manager_percent: Decimal = Field(ge=0, le=50, max_digits=5, decimal_places=2)
+    counter_percent: Decimal = Field(ge=0, le=50, max_digits=5, decimal_places=2)
+
+    @field_validator("bill_prefix", "bill_footer")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode="after")
+    def limits_stay_under_owner(self) -> "BillingRulesUpdate":
+        if self.manager_percent > self.owner_percent or self.counter_percent > self.owner_percent:
+            raise ValueError("Manager and counter limits can’t be above the owner’s.")
+        return self

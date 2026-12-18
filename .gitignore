@@ -20,12 +20,16 @@ dist-ssr/
 .vite/
 
 # Other extracts stay out of git. The four supplied reference copies are kept.
+# The three approved Stage B product and supplier-price CSV files are kept.
 imports/**/*.xlsx
 imports/**/*.xls
 imports/**/*.csv
 !imports/reference/*.xlsx
 !imports/reference/*.xls
 !imports/reference/*.csv
+!imports/review/final_product_master.csv
+!imports/review/final_supplier_prices.csv
+!imports/review/bridgestone_historical_prices.csv
 
 # Editor and OS
 .DS_Store
@@ -34,3 +38,6 @@ imports/**/*.csv
 
 # Logs
 *.log
+
+# Uploaded supplier invoices stay on the server, not in git.
+var/

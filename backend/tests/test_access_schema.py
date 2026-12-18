@@ -193,6 +193,24 @@ def test_location_assignment_requires_real_user_and_location() -> None:
     finally:
         db.rollback()
         db.close()
+        db = SessionLocal()
+        try:
+            leftover_yard = db.query(Location).filter(Location.code == "YARD20").one_or_none()
+            if leftover_yard is not None:
+                db.query(UserLocation).filter(UserLocation.location_id == leftover_yard.id).delete()
+                db.delete(leftover_yard)
+            leftover_owner = db.query(User).filter(User.mobile == "9847000020").one_or_none()
+            if leftover_owner is not None:
+                db.query(UserLocation).filter(UserLocation.user_id == leftover_owner.id).delete()
+                db.query(UserSession).filter(UserSession.user_id == leftover_owner.id).delete()
+                db.query(ActivityLog).filter(
+                    (ActivityLog.actor_user_id == leftover_owner.id)
+                    | (ActivityLog.subject_user_id == leftover_owner.id)
+                ).delete()
+                db.delete(leftover_owner)
+            db.commit()
+        finally:
+            db.close()
 
 
 def test_session_token_is_unique_and_activity_action_is_checked() -> None:
@@ -413,7 +431,7 @@ def test_migration_downgrade_and_upgrade_preserve_existing_rows() -> None:
         )
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "e5c1a8d34f62"
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "c9e4b17a60d2"
             assert connection.execute(text("SELECT count(*) FROM locations WHERE code = 'SHOP' AND is_main IS TRUE")).scalar_one() == 1
             assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
             for table, count in before.items():

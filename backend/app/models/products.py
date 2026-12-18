@@ -21,10 +21,12 @@ BRANDS = (
     ("GY", "Goodyear", "#ffcb00"),
     ("JK", "JK Tyre", "#bb3354"),
     ("CON", "Continental", "#7f5347"),
+    ("MIC", "Michelin", "#27509b"),
+    ("HK", "Hankook", "#e31c23"),
 )
 SPEED_RATINGS = ("Q", "R", "S", "T", "H", "V", "W")
 GST_CATEGORIES = (
-    ("car", "Car / SUV tyres", "4011 10", Decimal("18"), False),
+    ("car", "Car / SUV tyres", "40111010", Decimal("18"), False),
     ("2w", "Two-wheeler tyres", "4011 40", Decimal("18"), False),
     ("truck", "Bus / truck tyres", "4011 20", Decimal("18"), False),
     ("tractor", "Tractor tyres", "4011 70", Decimal("5"), False),
@@ -96,8 +98,14 @@ class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
         UniqueConstraint("dealer_setup_id", "brand_id", "size_id", "pattern_key", name="uq_products_identity"),
+        UniqueConstraint("dealer_setup_id", "sku", name="uq_products_dealer_sku"),
         CheckConstraint("load_index > 0", name="load_index"),
-        CheckConstraint("invoice_price >= 0 AND rsp_price >= 0 AND selling_price >= 0", name="prices"),
+        CheckConstraint(
+            "(invoice_price IS NULL OR invoice_price >= 0) AND (rsp_price IS NULL OR rsp_price >= 0) "
+            "AND (selling_price IS NULL OR selling_price >= 0) AND (basic_dealer_price IS NULL OR basic_dealer_price >= 0) "
+            "AND (mrp IS NULL OR mrp >= 0)",
+            name="prices",
+        ),
         CheckConstraint("incentive >= 0", name="incentive"),
     )
 
@@ -110,12 +118,19 @@ class Product(Base):
     load_index: Mapped[int] = mapped_column(Integer, nullable=False)
     speed_rating: Mapped[str] = mapped_column(String(2), nullable=False)
     gst_code: Mapped[str] = mapped_column(String(16), nullable=False)
-    invoice_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    rsp_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    selling_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    sku: Mapped[str | None] = mapped_column(String(32))
+    hsn: Mapped[str | None] = mapped_column(String(32))
+    extra_load: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    basic_dealer_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    invoice_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    rsp_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    selling_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     incentive: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, server_default="0")
     incentive_on_bill: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     added_by_shop: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    unit_of_measure: Mapped[str] = mapped_column(String(12), nullable=False, server_default="NOS")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
@@ -151,6 +166,30 @@ class PriceVersion(Base):
     effective_on: Mapped[date] = mapped_column(Date, nullable=False)
     file_name: Mapped[str] = mapped_column(String(160), nullable=False, server_default="Entered in the shop")
     approved_by: Mapped[str] = mapped_column(String(120), nullable=False, server_default="")
+
+
+class PriceVersionLine(Base):
+    """Supplier reference prices and the selling price stored with one price-list version."""
+
+    __tablename__ = "price_version_lines"
+    __table_args__ = (
+        UniqueConstraint("version_id", "product_id", name="uq_price_version_lines_version_product"),
+        CheckConstraint(
+            "(invoice_price IS NULL OR invoice_price >= 0) AND (rsp_price IS NULL OR rsp_price >= 0) "
+            "AND (selling_price IS NULL OR selling_price >= 0) AND (basic_dealer_price IS NULL OR basic_dealer_price >= 0) "
+            "AND (mrp IS NULL OR mrp >= 0)",
+            name="prices",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("price_versions.id", ondelete="CASCADE"), nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    basic_dealer_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    invoice_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    rsp_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    selling_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
 
 class Scheme(Base):

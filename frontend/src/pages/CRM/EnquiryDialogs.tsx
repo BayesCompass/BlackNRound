@@ -276,7 +276,7 @@ export function FollowUpDialog({
   return (
     <Dialog title={enquiry.customer_name} eyebrow={`Enquiry · ${sourceLabel(enquiry.source)}`} onClose={onClose}>
       <p className="mt-1 text-sm text-[#6c7088]">
-        {enquiry.mobile} · asked on {shortDate(enquiry.enquiry_date)} · needs {enquiry.requirement ?? "—"}
+        {enquiry.mobile || "Number unavailable"} · asked on {shortDate(enquiry.enquiry_date)} · needs {enquiry.requirement ?? "—"}
       </p>
       {history.length > 0 ? (
         <div className="mt-4">

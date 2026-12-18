@@ -33,6 +33,7 @@ export type WorkshopLocation = {
   other: number
   tyre_count?: number
   stock_value?: number
+  lots_recorded?: boolean
   message?: string | null
 }
 
@@ -60,6 +61,17 @@ export type StaffMember = {
   is_active: boolean
   must_change_password: boolean
   temporary_password?: string | null
+}
+
+export type BillingRules = {
+  bill_prefix: string
+  next_bill_number: number
+  next_bill_label: string
+  bill_footer: string
+  owner_percent: string
+  manager_percent: string
+  counter_percent: string
+  message?: string | null
 }
 
 export type DiscountLimits = {

@@ -9,8 +9,11 @@ from app.auth.passwords import hash_password
 from app.db.session import SessionLocal
 from app.main import app
 from app.models.access import ActivityLog, Location, User, UserLocation, UserSession
+from app.models.inventory import StockLot, StockMovement
+from app.models.products import Product
 from app.models.settings import BusinessProfile, Supplier
 from app.models.setup import DealerSetup
+from app.models.orders import OpeningStockSubmission
 
 _OWNER = "9000000401"
 _MANAGER = "9000000402"
@@ -27,6 +30,10 @@ def _reset() -> None:
     try:
         ids = [row.id for row in db.query(User).filter(User.mobile.in_(_MOBILES)).all()]
         db.execute(text("ALTER TABLE users DISABLE TRIGGER USER"))
+        db.query(StockMovement).delete(synchronize_session=False)
+        db.query(StockLot).delete(synchronize_session=False)
+        db.query(OpeningStockSubmission).delete(synchronize_session=False)
+        db.query(Product).delete(synchronize_session=False)
         db.query(Supplier).delete(synchronize_session=False)
         db.query(BusinessProfile).delete(synchronize_session=False)
         extra = [row.id for row in db.query(Location.id).filter(Location.code != "SHOP").all()]
@@ -371,5 +378,239 @@ def test_roles_and_wizard() -> None:
         assert "Completed shop setup" in details
         assert _PASSWORD not in activity.text
         assert "scrypt" not in activity.text
+    finally:
+        _reset()
+
+
+def test_settings_feed_stock_suppliers_billing_and_dashboard() -> None:
+    owner = _owner_client()
+    try:
+        saved = owner.put("/api/v1/settings/business", json=_business_body())
+        assert saved.status_code == 200, saved.text
+        gst = owner.put(
+            "/api/v1/settings/gst",
+            json={"gst_filing": "Quarterly", "ca_name": "Meera", "ca_email": "ca@firm.com"},
+        )
+        assert gst.status_code == 200, gst.text
+        renamed = owner.put(
+            "/api/v1/settings/business",
+            json={**_business_body(), "trade_name": "Keane Tyres", "phone": "9847099999"},
+        )
+        assert renamed.status_code == 200, renamed.text
+        loaded = owner.get("/api/v1/settings/business")
+        assert loaded.json()["trade_name"] == "Keane Tyres"
+        assert loaded.json()["gst_filing"] == "Quarterly"
+        assert loaded.json()["ca_name"] == "Meera"
+        dashboard = owner.get("/api/v1/dashboard")
+        assert dashboard.status_code == 200, dashboard.text
+        periods = [item["period"] for item in dashboard.json()["gst"]["items"]]
+        assert any("–" in period for period in periods)
+        billing = owner.get("/api/v1/billing")
+        assert billing.status_code == 200, billing.text
+        assert billing.json()["home_state"] == "32"
+        assert billing.json()["discount_cap"] == "15.00"
+        supplier = owner.post(
+            "/api/v1/suppliers",
+            json={"name": "Settings Depot", "gstin": _GSTIN, "credit_days": 21, "brands": ["MRF"]},
+        )
+        assert supplier.status_code == 201, supplier.text
+        inward = owner.get("/api/v1/inward")
+        assert inward.status_code == 200, inward.text
+        assert any(row["name"] == "Settings Depot" and row["credit_days"] == 21 for row in inward.json()["suppliers"])
+        orders = owner.get("/api/v1/orders")
+        assert orders.status_code == 200, orders.text
+        assert any(row["name"] == "Settings Depot" for row in orders.json()["suppliers"])
+        product = owner.post(
+            "/api/v1/products",
+            json={
+                "brand_code": "MRF",
+                "size": "185/65 R15",
+                "pattern": "Settings stock",
+                "load_index": 88,
+                "speed_rating": "H",
+                "gst_code": "car",
+                "invoice": 5000,
+                "rsp": 7000,
+                "selling": 6500,
+            },
+        )
+        assert product.status_code == 201, product.text
+        product_id = next(row["id"] for row in product.json()["products"] if row["pattern"] == "Settings stock")
+        shop = next(row for row in owner.get("/api/v1/locations").json()["items"] if row["code"] == "SHOP")
+        assert shop["lots_recorded"] is False
+        posted = owner.post(
+            f"/api/v1/locations/{shop['id']}/opening-stock",
+            json={
+                "idempotency_key": "settings-open-1",
+                "lines": [{"product_id": product_id, "quantity": 4, "unit_cost": 4000, "dot": "12/26"}],
+            },
+        )
+        assert posted.status_code == 200, posted.text
+        listed = next(row for row in owner.get("/api/v1/locations").json()["items"] if row["id"] == shop["id"])
+        assert listed["tyre_count"] == 4
+        assert listed["stock_value"] == 16000
+        assert listed["lots_recorded"] is True
+        db = SessionLocal()
+        try:
+            lot = db.query(StockLot).filter(StockLot.location_id == shop["id"]).one()
+            lot.quantity_unsold = 0
+            db.commit()
+        finally:
+            db.close()
+        sold = next(row for row in owner.get("/api/v1/locations").json()["items"] if row["id"] == shop["id"])
+        assert sold["tyre_count"] == 0
+        assert sold["lots_recorded"] is True
+        again = owner.get("/api/v1/settings/business")
+        assert again.json()["gst_filing"] == "Quarterly"
+        limits = owner.get("/api/v1/settings/discount-limits")
+        assert limits.status_code == 200
+        assert limits.json()["counter_percent"] == "5.00"
+    finally:
+        _reset()
+
+
+def test_sold_out_location_with_stock_history_stays() -> None:
+    owner = _owner_client()
+    try:
+        created = owner.post("/api/v1/locations", json={"name": "History godown", "location_type": "godown"})
+        assert created.status_code == 201, created.text
+        location_id = created.json()["id"]
+        product = owner.post(
+            "/api/v1/products",
+            json={
+                "brand_code": "APL",
+                "size": "195/65 R15",
+                "pattern": "History stock",
+                "load_index": 91,
+                "speed_rating": "V",
+                "gst_code": "car",
+                "invoice": 4800,
+                "rsp": 6800,
+                "selling": 6400,
+            },
+        )
+        assert product.status_code == 201, product.text
+        product_id = next(row["id"] for row in product.json()["products"] if row["pattern"] == "History stock")
+        posted = owner.post(
+            f"/api/v1/locations/{location_id}/opening-stock",
+            json={
+                "idempotency_key": "settings-history-1",
+                "lines": [{"product_id": product_id, "quantity": 2, "unit_cost": 3900, "dot": ""}],
+            },
+        )
+        assert posted.status_code == 200, posted.text
+        db = SessionLocal()
+        try:
+            db.query(StockLot).filter(StockLot.location_id == location_id).update({StockLot.quantity_unsold: 0})
+            db.commit()
+        finally:
+            db.close()
+        blocked = owner.delete(f"/api/v1/locations/{location_id}")
+        assert blocked.status_code == 409
+        assert "stock records" in blocked.json()["detail"]
+        wizard = owner.post(
+            "/api/v1/settings/wizard",
+            json={
+                "trade_name": "Keane Workshop",
+                "legal_name": "Keane Workshop LLP",
+                "gstin": _GSTIN,
+                "phone": "9847012345",
+                "address": "12 Market Road, Kochi",
+                "owner_name": "Settings Owner",
+                "owner_mobile": _OWNER,
+                "shop_name": "Shop",
+                "godown_names": [],
+                "gst_filing": "Monthly",
+            },
+        )
+        assert wizard.status_code == 200, wizard.text
+        assert "History godown" in wizard.json()["message"]
+        names = {item["name"] for item in owner.get("/api/v1/locations").json()["items"]}
+        assert "History godown" in names
+    finally:
+        _reset()
+
+
+def _billing_rules(**overrides: object) -> dict:
+    body = {
+        "bill_prefix": "INV/26-27/",
+        "next_bill_number": 1,
+        "bill_footer": "Goods once sold will not be taken back",
+        "owner_percent": "15.00",
+        "manager_percent": "10.00",
+        "counter_percent": "5.00",
+    }
+    body.update(overrides)
+    return body
+
+
+def test_billing_rules_persist_and_reject_bad_values() -> None:
+    owner = _owner_client()
+    try:
+        loaded = owner.get("/api/v1/settings/billing-rules")
+        assert loaded.status_code == 200, loaded.text
+        assert loaded.json()["bill_prefix"].startswith("INV/")
+        assert loaded.json()["next_bill_number"] >= 1
+        saved = owner.put("/api/v1/settings/billing-rules", json=_billing_rules(next_bill_number=12))
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["bill_prefix"] == "INV/26-27/"
+        assert saved.json()["next_bill_number"] == 12
+        assert saved.json()["next_bill_label"] == "INV/26-27/0012"
+        assert saved.json()["bill_footer"] == "Goods once sold will not be taken back"
+        assert saved.json()["counter_percent"] == "5.00"
+        again = TestClient(app)
+        assert again.post("/api/v1/auth/login", json={"mobile": _OWNER, "password": _PASSWORD}).status_code == 200
+        refreshed = again.get("/api/v1/settings/billing-rules")
+        assert refreshed.json()["next_bill_number"] == 12
+        assert refreshed.json()["bill_footer"] == "Goods once sold will not be taken back"
+        business = owner.put("/api/v1/settings/business", json=_business_body())
+        assert business.status_code == 200, business.text
+        kept = owner.get("/api/v1/settings/billing-rules")
+        assert kept.json()["bill_prefix"] == "INV/26-27/"
+        assert kept.json()["next_bill_number"] == 12
+        blank = owner.put("/api/v1/settings/billing-rules", json=_billing_rules(bill_prefix="  "))
+        assert blank.status_code == 422
+        zero = owner.put("/api/v1/settings/billing-rules", json=_billing_rules(next_bill_number=0))
+        assert zero.status_code == 422
+        high = owner.put("/api/v1/settings/billing-rules", json=_billing_rules(owner_percent="51", manager_percent="10", counter_percent="5"))
+        assert high.status_code == 422
+        above = owner.put("/api/v1/settings/billing-rules", json=_billing_rules(owner_percent="10", manager_percent="11", counter_percent="5"))
+        assert above.status_code == 422
+    finally:
+        _reset()
+
+
+def test_billing_rules_are_owner_only() -> None:
+    owner = _owner_client()
+    try:
+        digest = hash_password(_PASSWORD)
+        db = SessionLocal()
+        try:
+            dealer_id = db.scalar(select(DealerSetup.id))
+            for mobile, role, name in ((_MANAGER, "manager", "Mina"), (_COUNTER, "counter", "Ravi"), (_ACCOUNTS, "accounts", "Diya")):
+                db.add(
+                    User(
+                        dealer_setup_id=dealer_id,
+                        name=name,
+                        mobile=mobile,
+                        role=role,
+                        password_hash=digest,
+                        is_active=True,
+                        all_locations=True,
+                        must_change_password=False,
+                    )
+                )
+            db.commit()
+        finally:
+            db.close()
+        for mobile in (_MANAGER, _COUNTER, _ACCOUNTS):
+            client = TestClient(app)
+            assert client.post("/api/v1/auth/login", json={"mobile": mobile, "password": _PASSWORD}).status_code == 200
+            assert client.get("/api/v1/settings/billing-rules").status_code == 403
+            assert client.put("/api/v1/settings/billing-rules", json=_billing_rules()).status_code == 403
+            assert client.put(
+                "/api/v1/settings/discount-limits",
+                json={"owner_percent": "12", "manager_percent": "8", "counter_percent": "4"},
+            ).status_code == 403
     finally:
         _reset()

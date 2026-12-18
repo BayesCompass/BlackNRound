@@ -55,10 +55,11 @@ describe("canonical light theme", () => {
       </MemoryRouter>,
     )
     const tab = screen.getByRole("tab", { name: "Enquiries" })
-    expect(tab.className).toContain("bg-white")
-    expect(tab.className).toContain("text-[#23253a]")
+    expect(tab.className).toContain("on")
     expect(tab.className).not.toContain("#1c1e2e")
     expect(tab.className).not.toContain("#ebecf4")
+    const css = readFileSync(join(process.cwd(), "src/index.css"), "utf8")
+    expect(css).toContain(".subtabs a.on")
   })
 
   it("draws inactive setup steps on the light secondary surface", () => {

@@ -47,10 +47,17 @@ class ProductItem(BaseModel):
     gst_name: str
     hsn: str
     gst_rate: float
-    selling: float
-    mrp_incl: float
-    selling_incl: float
+    selling: float | None
+    mrp_incl: float | None
+    rsp_incl: float | None = None
+    selling_incl: float | None
+    sku: str | None = None
+    basic_dealer_price: float | None = None
+    mrp: float | None = None
+    extra_load: bool = False
     added_by_shop: bool
+    unit_of_measure: str = "NOS"
+    is_active: bool = True
     stock: int
     sold_90: int
     invoice: float | None = None
@@ -128,6 +135,7 @@ class SchemeItem(BaseModel):
     starts_on: date
     ends_on: date
     period: str
+    period_kind: str
     target_type: str
     target: float
     benefit_type: str
@@ -183,7 +191,26 @@ class Catalogue(BaseModel):
     services: list[ServiceItem]
     free_rule: FreeRuleItem
     running_schemes: int
+    price_changes: list["PriceChange"] = []
     message: str | None = None
+
+
+class PriceChangeRow(BaseModel):
+    size: str
+    pattern: str
+    old_invoice: float | None
+    new_invoice: float | None
+    change_pct: float
+    old_rsp: float | None
+    new_rsp: float | None
+
+
+class PriceChange(BaseModel):
+    brand_code: str
+    from_version: int
+    to_version: int
+    effective_on: date
+    rows: list[PriceChangeRow]
 
 
 class ProductCreate(BaseModel):
@@ -193,9 +220,14 @@ class ProductCreate(BaseModel):
     load_index: int
     speed_rating: SpeedRating
     gst_code: str = Field(max_length=16)
-    invoice: Decimal
-    rsp: Decimal
-    selling: Decimal
+    sku: str | None = Field(default=None, max_length=32)
+    hsn: str | None = Field(default=None, max_length=32)
+    extra_load: bool = False
+    basic_dealer_price: Decimal | None = None
+    invoice: Decimal | None = None
+    rsp: Decimal | None = None
+    mrp: Decimal | None = None
+    selling: Decimal | None = None
 
     def cleaned(self) -> "ProductCreate":
         return self.model_copy(
@@ -204,6 +236,8 @@ class ProductCreate(BaseModel):
                 "size": " ".join(self.size.split()),
                 "pattern": self.pattern.strip(),
                 "gst_code": self.gst_code.strip(),
+                "sku": self.sku.strip() if self.sku else None,
+                "hsn": self.hsn.strip() if self.hsn else None,
             }
         )
 
@@ -212,6 +246,8 @@ class PriceUpdate(BaseModel):
     invoice: Decimal | None = None
     rsp: Decimal | None = None
     selling: Decimal | None = None
+    basic_dealer_price: Decimal | None = None
+    mrp: Decimal | None = None
     incentive: Decimal | None = None
     incentive_on_bill: bool | None = None
 
@@ -226,6 +262,28 @@ class DiscountWrite(BaseModel):
 
 class DiscountListWrite(BaseModel):
     rows: list[DiscountWrite]
+
+
+class PriceListRow(BaseModel):
+    product_id: int
+    invoice: Decimal | None = None
+    rsp: Decimal | None = None
+    selling: Decimal | None = None
+    basic_dealer_price: Decimal | None = None
+    mrp: Decimal | None = None
+
+
+class PriceListSave(BaseModel):
+    effective_on: date
+    file_name: str = Field(default="", max_length=160)
+    rows: list[PriceListRow]
+
+
+class ProductDiscountUpdate(BaseModel):
+    amount: Decimal | None = None
+    mode: Literal["On bill", "After bill"] | None = None
+    applies_to: str | None = Field(default=None, max_length=80)
+    name: str | None = Field(default=None, max_length=80)
 
 
 class ProductDiscountCreate(BaseModel):

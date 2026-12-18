@@ -6,11 +6,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -69,6 +71,7 @@ class RecurringExpense(Base):
         CheckConstraint("payment_method IN ('bank', 'upi', 'cash', 'other')", name="payment_method"),
         CheckConstraint("amount IS NULL OR amount >= 0", name="amount_non_negative"),
         CheckConstraint("char_length(currency_code) = 3", name="currency_code"),
+        Index("uq_recurring_expenses_dealer_lower_name", "dealer_setup_id", text("lower(name)"), unique=True),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

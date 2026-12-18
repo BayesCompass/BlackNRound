@@ -7,7 +7,7 @@ Movements are append-only. Posted invoices are not rewritten.
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -37,6 +37,7 @@ class PurchaseInvoice(Base):
         CheckConstraint("taxable_amount >= 0 AND gst_amount >= 0 AND total_amount >= 0", name="amounts"),
         CheckConstraint("paid_amount >= 0 AND paid_amount <= total_amount + 1", name="paid"),
         CheckConstraint("cash_discount_percent >= 0 AND cash_discount_percent <= 100", name="cash_discount"),
+        UniqueConstraint("dealer_setup_id", "idempotency_key", name="uq_purchase_invoices_dealer_idempotency"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -55,6 +56,13 @@ class PurchaseInvoice(Base):
     cash_discount_percent: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False, server_default="0")
     interstate: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     posted_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    purchase_order_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_orders.id", ondelete="RESTRICT"))
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("invoice_documents.id", ondelete="RESTRICT"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(80))
+    supplier_gstin: Mapped[str] = mapped_column(String(15), nullable=False, server_default="")
+    cgst_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
+    sgst_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
+    igst_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
@@ -78,6 +86,11 @@ class PurchaseLine(Base):
     taxable_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     dot: Mapped[str] = mapped_column(String(16), nullable=False, server_default="")
+    purchase_order_line_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_order_lines.id", ondelete="RESTRICT"))
+    hsn: Mapped[str] = mapped_column(String(32), nullable=False, server_default="")
+    cgst_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
+    sgst_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
+    igst_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
 
 
 class StockLot(Base):
@@ -160,6 +173,25 @@ class SupplierCreditNote(Base):
     adjustment: Mapped[str] = mapped_column(String(20), nullable=False)
     note_date: Mapped[date] = mapped_column(Date, nullable=False)
     actor_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class InvoiceDocument(Base):
+    """Uploaded supplier invoice. The bytes live outside the web root."""
+
+    __tablename__ = "invoice_documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dealer_setup_id: Mapped[int] = mapped_column(ForeignKey("dealer_setups.id", ondelete="CASCADE"), nullable=False)
+    original_name: Mapped[str] = mapped_column(String(180), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    extraction_status: Mapped[str] = mapped_column(String(24), nullable=False, server_default="manual")
+    extraction_json: Mapped[str] = mapped_column(Text, nullable=False, server_default="{}")
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    purchase_invoice_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_invoices.id", ondelete="RESTRICT"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 

@@ -1,0 +1,39 @@
+{
+  "products": 276,
+  "current_prices": 276,
+  "historical_prices": 28,
+  "yokohama_verified": 27,
+  "yokohama_unresolved": [],
+  "stock_rows": 471,
+  "shop_qty": 1215,
+  "godown_qty": 1871,
+  "total_qty": 3086,
+  "source_stock_value": "19867851.81",
+  "corrected_stock_value": "19797916.40",
+  "bridgestone_qty": 291,
+  "bridgestone_source_value": "2068085.91",
+  "bridgestone_corrected_value": "1998150.50",
+  "valuation_reduction": "69935.41",
+  "no_stock": [
+    "APL-ALNA-2156016",
+    "CEAT-MILA-1558013",
+    "JK-VECT-1458013",
+    "MIC-ENER-2056515"
+  ],
+  "customers_source": 2010,
+  "customers_accepted": 1976,
+  "customers_review": 4,
+  "customers_quarantined": 34,
+  "vehicles_source": 2616,
+  "vehicles_accepted": 2581,
+  "vehicles_review": 8,
+  "vehicles_quarantined": 35,
+  "missing_invoice_current": 166,
+  "missing_gst_amount_current": 139,
+  "missing_source_item_code": 112,
+  "segment_counts_accepted": {
+    "Retail": 1901,
+    "Fleet": 43,
+    "Corporate": 32
+  }
+}

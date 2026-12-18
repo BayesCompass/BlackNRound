@@ -203,7 +203,7 @@ export function EnquiriesPage() {
                           >
                             {enquiry.customer_name}
                           </button>
-                          <div className="text-[#6c7088]">{enquiry.mobile}</div>
+                          <div className="text-[#6c7088]">{enquiry.mobile || "Number unavailable"}</div>
                         </td>
                         <td className="px-4 py-3">
                           <span className={pillClass(cameFrom?.tone ?? "slate")}>{sourceLabel(enquiry.source)}</span>

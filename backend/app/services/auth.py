@@ -11,6 +11,7 @@ from app.auth.passwords import hash_password, verify_password
 from app.auth.permissions import DEFAULT_DISCOUNTS, access_payload
 from app.auth.sessions import hash_session_token, new_session_token, session_expiry, token_matches
 from app.models.access import ActivityLog, DiscountLimits, Location, User, UserLocation, UserSession
+from app.models.settings import BusinessProfile
 
 _INVALID_LOGIN = "The mobile number or password is not right."
 _BOOTSTRAP_DONE = "Bootstrap has already been completed."
@@ -107,6 +108,11 @@ def _discount_cap(db: Session, user: User) -> Decimal:
 
 def profile(db: Session, user: User) -> dict[str, object]:
     access = access_payload(user.role, must_change_password=user.must_change_password)
+    workshop = (
+        db.query(BusinessProfile)
+        .filter(BusinessProfile.dealer_setup_id == user.dealer_setup_id)
+        .one_or_none()
+    )
     return {
         "id": user.id,
         "name": user.name,
@@ -119,6 +125,9 @@ def profile(db: Session, user: User) -> dict[str, object]:
         "modules": access["modules"],
         "actions": access["actions"],
         "capabilities": access["capabilities"],
+        "trade_name": workshop.trade_name if workshop is not None else "",
+        "short_code": workshop.short_code if workshop is not None else "",
+        "logo": workshop.logo if workshop is not None else None,
     }
 
 

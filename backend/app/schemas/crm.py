@@ -16,7 +16,7 @@ class EnquiryRead(BaseModel):
     id: int
     enquiry_date: date
     customer_name: str
-    mobile: str
+    mobile: str | None
     source: str
     requirement: str | None
     status: str

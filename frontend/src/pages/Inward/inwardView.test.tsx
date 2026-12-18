@@ -2,14 +2,15 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fetchInward, postInvoice } from "../../services/inward"
+import { fetchInward, postInvoice, uploadInvoice } from "../../services/inward"
 import type { InwardBoard } from "../../types/inward"
 import { InwardPage } from "./InwardPage"
-import { FILE_NOTICE, filterInvoices, invoiceStatus, lineCheck, lineTaxable, taxRows } from "./inwardView"
+import { filterInvoices, invoiceStatus, lineCheck, lineTaxable, taxRows } from "./inwardView"
 
 vi.mock("../../services/inward", () => ({
   fetchInward: vi.fn(),
   postInvoice: vi.fn(),
+  uploadInvoice: vi.fn(),
   recordPayment: vi.fn(),
   recordCreditNote: vi.fn(),
   addExpense: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("../../services/inward", () => ({
 
 const load = vi.mocked(fetchInward)
 const post = vi.mocked(postInvoice)
+const upload = vi.mocked(uploadInvoice)
 
 function board(partial: Partial<InwardBoard> = {}): InwardBoard {
   return {
@@ -95,6 +97,7 @@ describe("Inward page", () => {
   beforeEach(() => {
     load.mockReset()
     post.mockReset()
+    upload.mockReset()
     load.mockResolvedValue(board())
   })
 
@@ -115,8 +118,45 @@ describe("Inward page", () => {
     expect((screen.getByRole("button", { name: "Post inward" }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it("does not pretend a file was read into sample lines", async () => {
+  it("opens the review form from an uploaded invoice and does not post stock", async () => {
     const user = userEvent.setup()
+    upload.mockResolvedValue({
+      document_id: 4,
+      file_name: "bill.pdf",
+      status: "low",
+      message: "Check the extracted invoice before posting.",
+      supplier_id: 3,
+      supplier_matched: true,
+      supplier_gstin: "32ABCDE1234F1Z5",
+      invoice_number: "INV-9",
+      invoice_date: "2026-12-01",
+      due_date: "2026-12-31",
+      purchase_order: "",
+      purchase_order_id: null,
+      purchase_order_lines: [],
+      supplier_name: "MRF Depot",
+      taxable_amount: 9000,
+      gst_amount: 1620,
+      invoice_total: 10620,
+      amount_paid: null,
+      outstanding: null,
+      cgst: null,
+      sgst: null,
+      igst: null,
+      low_confidence: ["invoice lines"],
+      lines: [{
+        description: "MRF ZLX 185/65 R15",
+        size: "185/65 R15",
+        quantity: 2,
+        rate: 5000,
+        discount_percent: null,
+        gst_rate: null,
+        hsn: "401110",
+        product_id: null,
+        match: "unmatched",
+        confidence: "low",
+      }],
+    })
     render(
       <MemoryRouter>
         <InwardPage />
@@ -124,9 +164,14 @@ describe("Inward page", () => {
     )
     await user.click(await screen.findByRole("button", { name: "New inward" }))
     const input = document.querySelector("input[type=file]") as HTMLInputElement
-    const file = new File(["not-an-invoice"], "bill.pdf", { type: "application/pdf" })
+    const file = new File(["%PDF"], "bill.pdf", { type: "application/pdf" })
     await user.upload(input, file)
-    expect(await screen.findByText(FILE_NOTICE)).toBeTruthy()
+    expect(await screen.findByDisplayValue("INV-9")).toBeTruthy()
+    expect(screen.getByText("Check the extracted invoice before posting.")).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Post inward" }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText("Unmatched")).toBeTruthy()
+    expect(screen.getByDisplayValue("401110")).toBeTruthy()
+    expect(post).not.toHaveBeenCalled()
     expect(screen.queryByDisplayValue("MRF/KCH/88214")).toBeNull()
   })
 })

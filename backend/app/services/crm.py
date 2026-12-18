@@ -89,15 +89,16 @@ class EnquiryService:
             items=[_read(enquiry) for enquiry in items],
         )
 
-    def create_enquiry(self, payload: EnquiryCreate) -> EnquiryRead:
+    def create_enquiry(self, payload: EnquiryCreate, *, mobile_required: bool = True) -> EnquiryRead:
         today = workshop_today()
         enquiry_date = payload.enquiry_date or today
         if enquiry_date > today:
             raise CrmError(422, "Enquiry date cannot be in the future.")
+        mobile = _clean_mobile(payload.mobile) if mobile_required else _clean_optional_mobile(payload.mobile or "")
         enquiry = Enquiry(
             enquiry_date=enquiry_date,
             customer_name=_clean_name(payload.customer_name),
-            mobile=_clean_mobile(payload.mobile),
+            mobile=mobile,
             source=_required_code(payload.source, ENQUIRY_SOURCES),
             requirement=_clean_text(payload.requirement, 240),
             status="open",

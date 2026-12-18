@@ -12,6 +12,9 @@ import { NotFoundPage } from "../pages/NotFoundPage"
 import { OverviewPage } from "../pages/OverviewPage"
 import { ProductsPage } from "../pages/Products/ProductsPage"
 import { InwardPage } from "../pages/Inward/InwardPage"
+import { BillingPage } from "../pages/Billing/BillingPage"
+import { ComplaintsPage } from "../pages/Complaints/ComplaintsPage"
+import { AnalyticsPage } from "../pages/Analytics/AnalyticsPage"
 import { SectionPendingPage } from "../pages/SectionPendingPage"
 import { SimulationPage } from "../pages/Simulation/SimulationPage"
 import { SettingsPage } from "../pages/Settings/SettingsPage"
@@ -30,11 +33,11 @@ export function AppRoutes() {
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
               <Route index element={<OverviewPage />} />
-              <Route path="billing" element={<SectionPendingPage title="Billing & Clienteling" />} />
-              <Route path="complaints" element={<SectionPendingPage title="Complaints" />} />
+              <Route path="billing" element={<BillingPage />} />
+              <Route path="complaints" element={<ComplaintsPage />} />
               <Route path="products" element={<ProductsPage />} />
               <Route path="inward" element={<InwardPage />} />
-              <Route path="analytics" element={<SectionPendingPage title="Analytics" />} />
+              <Route path="analytics" element={<AnalyticsPage />} />
               <Route path="accounts" element={<SectionPendingPage title="Accounts & GST" />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="setup" element={<SetupLayout />}>

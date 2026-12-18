@@ -29,7 +29,9 @@ def test_suite_is_not_connected_to_the_application_database() -> None:
     with engine.connect() as connection:
         current = connection.execute(text("SELECT current_database()")).scalar_one()
     assert current == _TEST_DB
+    assert current == "black_n_round_pytest"
     assert current != _APP_DB
+    assert current != "black_n_round_test"
 
 
 def test_database_is_at_alembic_head() -> None:

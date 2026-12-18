@@ -80,7 +80,7 @@ class Enquiry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     enquiry_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     customer_name: Mapped[str] = mapped_column(String(120), nullable=False)
-    mobile: Mapped[str] = mapped_column(String(10), nullable=False, index=True)
+    mobile: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)
     source: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     requirement: Mapped[str | None] = mapped_column(String(240))
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="open", index=True)

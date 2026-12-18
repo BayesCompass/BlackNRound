@@ -16,6 +16,7 @@ class BusinessProfile(Base):
     __tablename__ = "business_profiles"
     __table_args__ = (
         CheckConstraint("gst_filing IN ('Monthly', 'Quarterly')", name="gst_filing"),
+        CheckConstraint("next_bill_number >= 1", name="next_bill_number"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -35,6 +36,9 @@ class BusinessProfile(Base):
     gst_filing: Mapped[str] = mapped_column(String(12), nullable=False, server_default="Monthly")
     ca_name: Mapped[str] = mapped_column(String(120), nullable=False, server_default="")
     ca_email: Mapped[str] = mapped_column(String(160), nullable=False, server_default="")
+    bill_prefix: Mapped[str] = mapped_column(String(24), nullable=False, server_default="INV/")
+    next_bill_number: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    bill_footer: Mapped[str] = mapped_column(String(240), nullable=False, server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 

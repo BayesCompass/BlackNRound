@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_module, require_roles
@@ -8,9 +8,11 @@ from app.schemas.products import (
     Catalogue,
     DiscountListWrite,
     GstRateUpdate,
+    PriceListSave,
     PriceUpdate,
     ProductCreate,
     ProductDiscountCreate,
+    ProductDiscountUpdate,
     SchemeCreate,
     ServicesUpdate,
 )
@@ -36,6 +38,24 @@ def create_product(
     return products_admin.create_product(db, actor, payload)
 
 
+@router.post("/products/import/preview")
+async def preview_product_import(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*_PRICE_ROLES)),
+) -> dict:
+    return products_admin.preview_product_import(db, actor, await file.read(1_000_001))
+
+
+@router.post("/products/import", response_model=Catalogue, response_model_exclude_none=True)
+async def confirm_product_import(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*_PRICE_ROLES)),
+) -> dict:
+    return products_admin.confirm_product_import(db, actor, await file.read(1_000_001))
+
+
 @router.patch("/products/{product_id}/prices", response_model=Catalogue, response_model_exclude_none=True)
 def update_prices(
     product_id: int,
@@ -44,6 +64,16 @@ def update_prices(
     actor: User = Depends(require_roles(*_PRICE_ROLES)),
 ) -> dict:
     return products_admin.update_prices(db, actor, product_id, payload)
+
+
+@router.post("/products/brands/{brand_code}/price-lists", response_model=Catalogue, status_code=201, response_model_exclude_none=True)
+def save_price_list(
+    brand_code: str,
+    payload: PriceListSave,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*_PRICE_ROLES)),
+) -> dict:
+    return products_admin.save_price_list(db, actor, brand_code, payload)
 
 
 @router.put("/products/brands/{brand_code}/discounts", response_model=Catalogue, response_model_exclude_none=True)
@@ -63,6 +93,16 @@ def add_product_discount(
     actor: User = Depends(require_roles(*_PRICE_ROLES)),
 ) -> dict:
     return products_admin.add_product_discount(db, actor, payload)
+
+
+@router.patch("/products/discounts/{discount_id}", response_model=Catalogue, response_model_exclude_none=True)
+def update_product_discount(
+    discount_id: int,
+    payload: ProductDiscountUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*_PRICE_ROLES)),
+) -> dict:
+    return products_admin.update_product_discount(db, actor, discount_id, payload)
 
 
 @router.delete("/products/discounts/{discount_id}", response_model=Catalogue, response_model_exclude_none=True)

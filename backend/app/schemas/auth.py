@@ -65,6 +65,9 @@ class MeResponse(BaseModel):
     modules: list[str]
     actions: list[str]
     capabilities: dict[str, object]
+    trade_name: str = ""
+    short_code: str = ""
+    logo: str | None = None
 
     @field_serializer("discount_cap")
     def serialize_cap(self, value: Decimal) -> str:

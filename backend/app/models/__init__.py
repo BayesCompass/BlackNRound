@@ -3,12 +3,25 @@
 from app.models.access import ActivityLog, DiscountLimits, Location, User, UserLocation, UserSession
 from app.models.inventory import (
     CashExpense,
+    InvoiceDocument,
     PurchaseInvoice,
     PurchaseLine,
     StockLot,
     StockMovement,
     SupplierCreditNote,
     SupplierPayment,
+)
+from app.models.analytics import AnalyticsCallLog
+from app.models.billing import (
+    Complaint,
+    ComplaintEvent,
+    Customer,
+    CustomerPayment,
+    LostSale,
+    SalesBill,
+    SalesBillLine,
+    SalesBillService,
+    Vehicle,
 )
 from app.models.crm import CrmSettings, Enquiry, EnquiryCall, PipelineAccount, PipelineCall
 from app.models.products import (
@@ -18,17 +31,33 @@ from app.models.products import (
     GstCategory,
     GstRateHistory,
     PriceVersion,
+    PriceVersionLine,
     Product,
     Scheme,
     ServicePrice,
     TyreSize,
 )
 from app.models.settings import BusinessProfile, Supplier
+from app.models.orders import (
+    OpeningStockSubmission,
+    OrderSequence,
+    PurchaseOrder,
+    PurchaseOrderEvent,
+    PurchaseOrderLine,
+    PurchaseOrderPayment,
+    SalesOrder,
+    SalesOrderEmail,
+    SalesOrderEvent,
+    SalesOrderLine,
+    SalesOrderPayment,
+)
 from app.models.setup import DealerSetup, OnboardingStep, RecurringExpense
 
 __all__ = [
     "ActivityLog",
+    "AnalyticsCallLog",
     "CashExpense",
+    "InvoiceDocument",
     "PurchaseInvoice",
     "PurchaseLine",
     "StockLot",
@@ -42,6 +71,7 @@ __all__ = [
     "GstCategory",
     "GstRateHistory",
     "PriceVersion",
+    "PriceVersionLine",
     "Product",
     "Scheme",
     "ServicePrice",
@@ -60,4 +90,24 @@ __all__ = [
     "User",
     "UserLocation",
     "UserSession",
+    "Complaint",
+    "ComplaintEvent",
+    "Customer",
+    "CustomerPayment",
+    "LostSale",
+    "SalesBill",
+    "SalesBillLine",
+    "SalesBillService",
+    "Vehicle",
+    "OpeningStockSubmission",
+    "OrderSequence",
+    "PurchaseOrder",
+    "PurchaseOrderEvent",
+    "PurchaseOrderLine",
+    "PurchaseOrderPayment",
+    "SalesOrder",
+    "SalesOrderEmail",
+    "SalesOrderEvent",
+    "SalesOrderLine",
+    "SalesOrderPayment",
 ]

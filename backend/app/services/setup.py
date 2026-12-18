@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.setup import OnboardingStep, RecurringExpense
@@ -45,9 +46,12 @@ class SetupService:
         )
 
     def update_expense(self, expense_id: int, payload: ExpenseWrite) -> SetupSnapshot:
-        expense = self.repo.get_expense(expense_id)
+        setup = self._require_setup()
+        expense = self.repo.get_expense(expense_id, setup.id)
         if expense is None:
             raise SetupError(404, "That expense is not in the setup.")
+        if self.repo.expense_name_taken(setup.id, payload.name, ignore_id=expense.id):
+            raise SetupError(409, "An expense with that name is already on the monthly list.")
         if expense.is_system and not expense.is_optional and not payload.is_active:
             raise SetupError(
                 422,
@@ -64,6 +68,8 @@ class SetupService:
 
     def create_expense(self, payload: ExpenseCreate) -> SetupSnapshot:
         setup = self._require_setup()
+        if self.repo.expense_name_taken(setup.id, payload.name):
+            raise SetupError(409, "An expense with that name is already on the monthly list.")
         expense = RecurringExpense(
             dealer_setup_id=setup.id,
             code=None,
@@ -78,12 +84,17 @@ class SetupService:
             sort_order=self.repo.next_sort_order(setup.id),
         )
         self.db.add(expense)
-        self.db.flush()
+        try:
+            self.db.flush()
+        except IntegrityError as exc:
+            self.db.rollback()
+            raise SetupError(409, "An expense with that name is already on the monthly list.") from exc
         self._touch_setup()
         return self.snapshot()
 
     def delete_expense(self, expense_id: int) -> SetupSnapshot:
-        expense = self.repo.get_expense(expense_id)
+        setup = self._require_setup()
+        expense = self.repo.get_expense(expense_id, setup.id)
         if expense is None:
             raise SetupError(404, "That expense is not in the setup.")
         if expense.is_system:

@@ -8,17 +8,21 @@ import base64
 import re
 from datetime import UTC, datetime
 
+from decimal import Decimal
+
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.errors import AuthFailure
-from app.models.access import Location, User
+from app.models.access import DiscountLimits, Location, User
+from app.models.billing import SalesBill
 from app.models.settings import BRAND_IDS, BusinessProfile, Supplier
-from app.schemas.access_admin import LocationCreate
-from app.schemas.settings import BusinessUpdate, GstUpdate, LogoUpdate, SupplierWrite, WizardFinish
-from app.services.access_admin import create_location, location_tyre_count, remove_location
+from app.schemas.access_admin import DiscountUpdate, LocationCreate
+from app.schemas.settings import BillingRulesUpdate, BusinessUpdate, GstUpdate, LogoUpdate, SupplierWrite, WizardFinish
+from app.services.access_admin import create_location, location_has_stock_history, location_tyre_count, remove_location, update_discount_limits
 from app.services.auth import _record, _workshop_id
+from app.utils.dates import workshop_today
 
 _GSTIN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 _EMAIL = re.compile(r".+@.+\..+")
@@ -57,7 +61,14 @@ def _profile(db: Session, workshop_id: int) -> BusinessProfile:
     row = db.query(BusinessProfile).filter(BusinessProfile.dealer_setup_id == workshop_id).one_or_none()
     if row is not None:
         return row
-    row = BusinessProfile(dealer_setup_id=workshop_id)
+    today = workshop_today()
+    start = today.year if today.month >= 4 else today.year - 1
+    count = db.query(func.count(SalesBill.id)).filter(SalesBill.dealer_setup_id == workshop_id).scalar() or 0
+    row = BusinessProfile(
+        dealer_setup_id=workshop_id,
+        bill_prefix=f"INV/{str(start)[2:]}-{str(start + 1)[2:]}/",
+        next_bill_number=int(count) + 1,
+    )
     db.add(row)
     try:
         db.flush()
@@ -350,7 +361,7 @@ def finish_wizard(db: Session, actor: User, payload: WizardFinish) -> dict[str, 
         if index < len(names):
             location.name = names[index]
             location.updated_at = datetime.now(UTC)
-        elif location_tyre_count(db, location.id):
+        elif location_tyre_count(db, location.id) or location_has_stock_history(db, location.id):
             kept.append(location.name)
         else:
             remove_location(db, actor, location.id, announce=False)
@@ -374,5 +385,64 @@ def finish_wizard(db: Session, actor: User, payload: WizardFinish) -> dict[str, 
     _record(db, workshop_id, "setup.completed", "Completed shop setup", actor_id=actor.id, subject_id=None)
     message = "Setup saved."
     if kept:
-        message += " Kept " + ", ".join(kept) + ": it still has stock."
+        message += " Kept " + ", ".join(kept) + ": stock was already recorded there."
     return _business_payload(row, message)
+
+
+def _percent(value: Decimal) -> str:
+    return format(Decimal(value).quantize(Decimal("0.01")), "f")
+
+
+def _bill_label(prefix: str, number: int) -> str:
+    return f"{prefix}{number:04d}"
+
+
+def _rules_payload(db: Session, workshop_id: int, row: BusinessProfile, message: str | None = None) -> dict[str, object]:
+    limits = db.query(DiscountLimits).filter(DiscountLimits.dealer_setup_id == workshop_id).one_or_none()
+    return {
+        "bill_prefix": row.bill_prefix,
+        "next_bill_number": row.next_bill_number,
+        "next_bill_label": _bill_label(row.bill_prefix, row.next_bill_number),
+        "bill_footer": row.bill_footer,
+        "owner_percent": _percent(limits.owner_percent) if limits else "15.00",
+        "manager_percent": _percent(limits.manager_percent) if limits else "10.00",
+        "counter_percent": _percent(limits.counter_percent) if limits else "5.00",
+        "message": message,
+    }
+
+
+def read_billing_rules(db: Session, actor: User) -> dict[str, object]:
+    workshop_id = _lock(db)
+    return _rules_payload(db, workshop_id, _profile(db, workshop_id))
+
+
+def update_billing_rules(db: Session, actor: User, payload: BillingRulesUpdate) -> dict[str, object]:
+    workshop_id = _lock(db)
+    if not payload.bill_prefix:
+        raise AuthFailure(422, "Enter a bill number prefix.")
+    label = _bill_label(payload.bill_prefix, payload.next_bill_number)
+    if len(label) > 40:
+        raise AuthFailure(422, "The bill number is too long. Shorten the prefix.")
+    taken = (
+        db.query(SalesBill.id)
+        .filter(SalesBill.dealer_setup_id == workshop_id, SalesBill.number == label)
+        .first()
+    )
+    if taken is not None:
+        raise AuthFailure(422, "That bill number is already used.")
+    row = _profile(db, workshop_id)
+    row.bill_prefix = payload.bill_prefix
+    row.next_bill_number = payload.next_bill_number
+    row.bill_footer = payload.bill_footer
+    row.updated_at = datetime.now(UTC)
+    update_discount_limits(
+        db,
+        actor,
+        DiscountUpdate(
+            owner_percent=payload.owner_percent,
+            manager_percent=payload.manager_percent,
+            counter_percent=payload.counter_percent,
+        ),
+    )
+    _record(db, workshop_id, "billing.rules_updated", "Updated billing rules", actor_id=actor.id, subject_id=None)
+    return _rules_payload(db, workshop_id, row, "Billing rules saved.")

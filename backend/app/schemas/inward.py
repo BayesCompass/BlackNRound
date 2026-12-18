@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 PaymentMode = Literal["Cash", "UPI", "Card", "Bank transfer", "Cheque"]
 Adjustment = Literal["Against invoice", "On account"]
@@ -24,6 +24,9 @@ class PurchaseLineIn(BaseModel):
     trade_percent: Decimal = Decimal("0")
     dot: str = Field(default="", max_length=16)
     location_id: int
+    purchase_order_line_id: int | None = None
+    hsn: str = Field(default="", max_length=32)
+    gst_rate: Decimal | None = None
 
 
 class PurchaseInvoiceIn(BaseModel):
@@ -31,6 +34,10 @@ class PurchaseInvoiceIn(BaseModel):
     invoice_number: str = Field(max_length=80)
     invoice_date: date
     paid_now: bool = False
+    purchase_order_id: int | None = None
+    due_date: date | None = None
+    document_id: int | None = None
+    idempotency_key: str = Field(default="", max_length=80)
     lines: list[PurchaseLineIn]
 
 
@@ -38,6 +45,13 @@ class PaymentIn(BaseModel):
     amount: Decimal
     mode: PaymentMode
     reference: str = Field(default="", max_length=80)
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def bank_transfer_spelling(cls, value: object) -> object:
+        if value == "Bank Transfer":
+            return "Bank transfer"
+        return value
 
 
 class CreditNoteIn(BaseModel):
@@ -78,6 +92,8 @@ class InvoiceItem(BaseModel):
     cash_discount_percent: float
     interstate: bool
     prompt_save: float
+    purchase_order_id: int | None = None
+    purchase_order_number: str | None = None
 
 
 class Kpis(BaseModel):
@@ -142,6 +158,7 @@ class ProductOption(BaseModel):
     invoice: float
     trade_percent: float
     gst_rate: float
+    hsn: str = ""
 
 
 class ReasonOption(BaseModel):

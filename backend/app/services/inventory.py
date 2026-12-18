@@ -177,6 +177,69 @@ def post_opening_stock(
     )
 
 
+def sell_lots(
+    db: Session,
+    *,
+    workshop_id: int,
+    product_id: int,
+    quantity: int,
+    location_ids: list[int],
+    occurred_on: date,
+    actor_id: int,
+    note: str,
+) -> None:
+    """Take unsold tyres oldest-first, main store before other visible locations."""
+    from app.models.access import Location
+
+    if quantity < 1:
+        raise AuthFailure(422, "Enter a quantity of at least 1.")
+    if not location_ids:
+        raise AuthFailure(422, "Not enough stock for this bill.")
+    ordered_ids = [
+        row[0]
+        for row in (
+            db.query(StockLot.id)
+            .join(Location, Location.id == StockLot.location_id)
+            .filter(
+                StockLot.dealer_setup_id == workshop_id,
+                StockLot.product_id == product_id,
+                StockLot.location_id.in_(location_ids),
+                StockLot.quantity_unsold > 0,
+            )
+            .order_by(Location.is_main.desc(), StockLot.received_on, StockLot.id)
+            .all()
+        )
+    ]
+    locked = {
+        lot.id: lot
+        for lot in db.query(StockLot).filter(StockLot.id.in_(ordered_ids)).with_for_update().all()
+    } if ordered_ids else {}
+    lots = [locked[lot_id] for lot_id in ordered_ids if lot_id in locked]
+    available = sum(lot.quantity_unsold for lot in lots)
+    if available < quantity:
+        raise AuthFailure(422, "Not enough stock for this bill.")
+    need = quantity
+    for lot in lots:
+        if need == 0:
+            break
+        take = min(need, lot.quantity_unsold)
+        lot.quantity_unsold -= take
+        need -= take
+        db.add(
+            StockMovement(
+                dealer_setup_id=workshop_id,
+                lot_id=lot.id,
+                kind="sale",
+                quantity=take,
+                location_id=lot.location_id,
+                occurred_on=occurred_on,
+                note=note,
+                actor_user_id=actor_id,
+            )
+        )
+    db.flush()
+
+
 def unsold_by_product(db: Session, workshop_id: int) -> dict[int, int]:
     rows = (
         db.query(StockLot.product_id, func.coalesce(func.sum(StockLot.quantity_unsold), 0))

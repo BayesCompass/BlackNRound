@@ -26,6 +26,9 @@ export type SessionUser = {
   modules: string[]
   actions: string[]
   capabilities: SessionCapabilities
+  trade_name?: string
+  short_code?: string
+  logo?: string | null
 }
 
 export type BootstrapStatus = {
