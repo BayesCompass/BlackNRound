@@ -75,7 +75,7 @@ export function AppLayout() {
   }, [])
 
   const modules = user?.modules ?? []
-  const visible = MODULE_PATHS.filter((item) => modules.includes(item.module))
+  const visible = user ? MODULE_PATHS.filter((item) => modules.includes(item.module)) : MODULE_PATHS
   const tradeName = user?.trade_name?.trim() || "Black'N'Round"
   const short = initials(user?.short_code ?? "", tradeName)
   const canManageUsers = Boolean(user?.actions.includes("staff"))
@@ -165,7 +165,7 @@ export function AppLayout() {
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false)
-                      void logout().then(() => navigate("/login", { replace: true }))
+                      void logout().then(() => navigate("/", { replace: true }))
                     }}
                   >
                     Sign Out

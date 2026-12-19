@@ -216,6 +216,19 @@ def login(db: Session, *, mobile: str, password: str, user_agent: str | None) ->
     return token
 
 
+def open_access_user(db: Session) -> User:
+    """The active owner used when the workshop is opened without a sign-in session."""
+    user = (
+        db.query(User)
+        .filter(User.role == "owner", User.is_active.is_(True))
+        .order_by(User.id.asc())
+        .first()
+    )
+    if user is None:
+        raise AuthFailure(409, "The workshop is not set up yet.")
+    return user
+
+
 def load_session(db: Session, token: str | None) -> tuple[User, UserSession]:
     if not token:
         raise AuthFailure(401, "Sign in required.", clear_cookie=True)

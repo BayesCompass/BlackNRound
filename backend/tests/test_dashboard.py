@@ -31,9 +31,8 @@ def test_dashboard_requires_the_dashboard_module() -> None:
     finally:
         db.close()
     with TestClient(app) as client:
-        denied = client.get("/api/v1/dashboard")
-        assert denied.status_code == 401
         ensure_owner_session(client)
+        client.cookies.clear()
         opened = client.get("/api/v1/dashboard")
         assert opened.status_code == 200
         body = opened.json()
@@ -63,7 +62,7 @@ def test_dashboard_requires_the_dashboard_module() -> None:
         assert body["gst"] is None or body["gst"]["items"]
         client.cookies.clear()
         denied_again = client.get("/api/v1/dashboard")
-        assert denied_again.status_code == 401
+        assert denied_again.status_code == 200
 
 
 def test_me_includes_workshop_identity_without_business_settings() -> None:

@@ -3,6 +3,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user
+from app.auth.errors import AuthFailure
+from app.auth.permissions import access_payload
 from app.auth.sessions import apply_session_cookie, clear_session_cookie
 from app.db.session import get_db
 from app.models.access import User, UserSession
@@ -32,10 +34,11 @@ def sign_in(payload: LoginRequest, request: Request, response: Response, db: Ses
 @router.post("/logout")
 def sign_out(
     db: Session = Depends(get_db),
-    current: tuple[User, UserSession] = Depends(get_current_user),
+    current: tuple[User, UserSession | None] = Depends(get_current_user),
 ) -> JSONResponse:
     user, session = current
-    logout(db, user, session)
+    if session is not None:
+        logout(db, user, session)
     body = JSONResponse(status_code=200, content={"detail": "Signed out."})
     clear_session_cookie(body)
     return body
@@ -44,19 +47,28 @@ def sign_out(
 @router.get("/me", response_model=MeResponse)
 def current_user(
     db: Session = Depends(get_db),
-    current: tuple[User, UserSession] = Depends(get_current_user),
+    current: tuple[User, UserSession | None] = Depends(get_current_user),
 ) -> dict:
-    user, _session = current
-    return profile(db, user)
+    user, session = current
+    payload = profile(db, user)
+    if session is None:
+        access = access_payload(user.role, must_change_password=False)
+        payload["must_change_password"] = False
+        payload["modules"] = access["modules"]
+        payload["actions"] = access["actions"]
+        payload["capabilities"] = access["capabilities"]
+    return payload
 
 
 @router.post("/change-password")
 def replace_password(
     payload: ChangePasswordRequest,
     db: Session = Depends(get_db),
-    current: tuple[User, UserSession] = Depends(get_current_user),
+    current: tuple[User, UserSession | None] = Depends(get_current_user),
 ) -> dict:
     user, session = current
+    if session is None:
+        raise AuthFailure(401, "Sign in required.")
     change_password(
         db,
         user,

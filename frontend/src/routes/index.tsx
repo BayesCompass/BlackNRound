@@ -30,9 +30,9 @@ export function AppRoutes() {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/change-password" element={<ChangePasswordPage />} />
-          <Route element={<RequireAuth />}>
-            <Route element={<AppLayout />}>
-              <Route index element={<OverviewPage />} />
+          <Route element={<AppLayout />}>
+            <Route index element={<OverviewPage />} />
+            <Route element={<RequireAuth />}>
               <Route path="billing" element={<BillingPage />} />
               <Route path="complaints" element={<ComplaintsPage />} />
               <Route path="products" element={<ProductsPage />} />

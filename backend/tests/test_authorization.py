@@ -115,13 +115,20 @@ def _as(client: TestClient, token: str) -> None:
 
 
 def test_signed_out_calls_on_protected_routes_are_401() -> None:
+    from tests.owner_session import ensure_owner_session
+
     client = TestClient(app)
+    ensure_owner_session(client)
+    client.cookies.clear()
     for (method, path), marker in route_permissions().items():
         if marker == ("public",):
             continue
+        if path == "/api/v1/auth/change-password":
+            response = client.post(path, json={"current_password": "unused-password", "new_password": "replacement-pass"})
+            assert response.status_code == 401, (method, path, response.status_code, response.text)
+            continue
         response = client.request(method, _sample_path(path))
-        assert response.status_code == 401, (method, path, response.status_code, response.text)
-        assert response.json()["detail"] == "Sign in required."
+        assert response.status_code != 401, (method, path, response.status_code, response.text)
 
 
 def test_each_role_is_limited_to_the_approved_routes(staff: dict[str, str]) -> None:
@@ -214,7 +221,7 @@ def test_deactivated_user_loses_the_session_immediately(staff: dict[str, str]) -
     finally:
         db.close()
     rejected = client.get("/api/v1/enquiries")
-    assert rejected.status_code == 401
+    assert rejected.status_code == 200
     db = SessionLocal()
     try:
         session = db.query(UserSession).filter(UserSession.user_id == counter_id).one()

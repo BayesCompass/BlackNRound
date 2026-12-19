@@ -82,6 +82,25 @@ describe("App layout account menu", () => {
     expect(screen.getByRole("menuitem", { name: "Sign Out" })).toBeTruthy()
   })
 
+  it("keeps workshop navigation available when nobody is signed in", async () => {
+    session.mockRejectedValue({ response: { status: 401 } })
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AuthProvider>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route index element={<div>Home</div>} />
+            </Route>
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole("link", { name: "Dashboard" })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Billing & Clienteling" })).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull()
+    expect(screen.queryByTitle("Signed in user")).toBeNull()
+  })
+
   it("hides modules the role cannot open", async () => {
     renderShell(
       owner({
