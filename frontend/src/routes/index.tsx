@@ -16,7 +16,7 @@ import { InwardPage } from "../pages/Inward/InwardPage"
 import { BillingPage } from "../pages/Billing/BillingPage"
 import { ComplaintsPage } from "../pages/Complaints/ComplaintsPage"
 import { AnalyticsPage } from "../pages/Analytics/AnalyticsPage"
-import { SectionPendingPage } from "../pages/SectionPendingPage"
+import { AccountsPage } from "../pages/Accounts/AccountsPage"
 import { SimulationPage } from "../pages/Simulation/SimulationPage"
 import { SettingsPage } from "../pages/Settings/SettingsPage"
 import { ExpensesPage } from "../pages/Setup/ExpensesPage"
@@ -53,7 +53,7 @@ export function AppRoutes() {
               <Route path="products" element={<ProductsPage />} />
               <Route path="inward" element={<InwardPage />} />
               <Route path="analytics" element={<AnalyticsPage />} />
-              <Route path="accounts" element={<SectionPendingPage title="Accounts & GST" />} />
+              <Route path="accounts" element={<AccountsPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="setup" element={<SetupLayout />}>
                 <Route index element={<SetupHomePage />} />

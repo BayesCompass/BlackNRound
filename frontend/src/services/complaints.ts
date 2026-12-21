@@ -1,5 +1,5 @@
 import type { ComplaintBoard } from "../types/complaints"
-import type { CustomerLookup } from "../types/billing"
+import type { PurchaseHistory } from "../types/billing"
 import { api } from "./api"
 
 export async function fetchComplaints(): Promise<ComplaintBoard> {
@@ -17,8 +17,13 @@ export async function updateComplaint(id: number, body: Record<string, unknown>)
   return response.data
 }
 
-export async function lookupCustomer(phone: string): Promise<CustomerLookup> {
-  const response = await api.get<CustomerLookup>(`/billing/customers/${phone}`)
+export async function fetchComplaintPurchaseHistory(params: {
+  customer_id?: number
+  phone?: string
+  page?: number
+  page_size?: number
+}): Promise<PurchaseHistory> {
+  const response = await api.get<PurchaseHistory>("/complaints/purchase-history", { params })
   return response.data
 }
 

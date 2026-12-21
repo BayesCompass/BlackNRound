@@ -171,8 +171,8 @@ export function EnquiriesPage() {
 
       {list ? (
         <>
-          <div className="mt-4 overflow-x-auto rounded-[14px] bg-white shadow-[0_1px_2px_rgba(22,26,52,0.05),0_6px_20px_rgba(22,26,52,0.05)]">
-            <table className="w-full min-w-[640px] text-left text-sm">
+          <div className="mt-4 max-w-full overflow-x-auto rounded-[14px] bg-white shadow-[0_1px_2px_rgba(22,26,52,0.05),0_6px_20px_rgba(22,26,52,0.05)]">
+            <table className="w-max min-w-[640px] text-left text-sm">
               <thead className="text-[#6c7088]">
                 <tr className="border-b border-[#e6e8f1]">
                   <th className="px-4 py-3 font-medium">Date</th>

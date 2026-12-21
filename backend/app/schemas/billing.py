@@ -55,6 +55,8 @@ class ComplaintCreate(BaseModel):
     name: str | None = None
     brand_code: str | None = None
     size: str | None = None
+    sales_bill_id: int | None = None
+    sales_bill_line_id: int | None = None
     reason: str | None = None
     note: str | None = None
 

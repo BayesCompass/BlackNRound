@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     access_admin,
+    accounts,
     analytics,
     auth,
     billing,
@@ -37,4 +38,5 @@ api_router.include_router(dashboard.router, tags=["dashboard"])
 api_router.include_router(billing.router, tags=["billing"])
 api_router.include_router(complaints.router, tags=["complaints"])
 api_router.include_router(analytics.router, tags=["analytics"])
+api_router.include_router(accounts.router, tags=["accounts"])
 api_router.include_router(buy_ahead.router, tags=["simulation"])

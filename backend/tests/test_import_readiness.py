@@ -35,6 +35,12 @@ def _clear() -> None:
         db.execute(text("DELETE FROM sales_bills"))
         db.execute(text("DELETE FROM vehicles"))
         db.execute(text("DELETE FROM customers"))
+        db.execute(text("DELETE FROM stock_movements"))
+        db.execute(text("DELETE FROM stock_lots"))
+        db.execute(text("DELETE FROM purchase_lines"))
+        db.execute(text("UPDATE purchase_invoices SET document_id = NULL"))
+        db.execute(text("DELETE FROM purchase_invoices"))
+        db.execute(text("DELETE FROM suppliers WHERE name = 'Ready Depot'"))
         db.execute(text("DELETE FROM price_version_lines"))
         db.execute(text("DELETE FROM price_versions"))
         db.execute(text("DELETE FROM products"))
@@ -127,7 +133,13 @@ def test_phone_columns_are_nullable_on_the_test_database() -> None:
     db = SessionLocal()
     try:
         assert db.execute(text("SELECT current_database()")).scalar() == "black_n_round_pytest"
-        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "c9e4b17a60d2"
+        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "d2f6a81c4e90"
+        assert db.execute(
+            text(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'complaints' AND column_name IN ('sales_bill_id', 'sales_bill_line_id')"
+            )
+        ).scalar() == 2
         for table, column in (
             ("sales_orders", "phone"),
             ("complaints", "phone"),
@@ -300,12 +312,73 @@ def test_null_mobile_customer_order_complaint_and_lost_sale() -> None:
     finally:
         db.close()
 
-    complaint = owner.post(
+    supplier = owner.post(
+        "/api/v1/suppliers",
+        json={"name": "Ready Depot", "gstin": "32ABCDE1234F1Z5", "credit_days": 30, "brands": ["MRF"]},
+    )
+    assert supplier.status_code == 201, supplier.text
+    shop = next(row["id"] for row in owner.get("/api/v1/locations").json()["items"] if row["code"] == "SHOP")
+    stocked = owner.post(
+        "/api/v1/inward/invoices",
+        json={
+            "supplier_id": supplier.json()["id"],
+            "invoice_number": "READY-NULL-MOBILE",
+            "invoice_date": "2026-12-01",
+            "paid_now": False,
+            "lines": [
+                {
+                    "product_id": product_id,
+                    "description": "MRF",
+                    "quantity": 1,
+                    "rate": 5000,
+                    "trade_percent": 0,
+                    "dot": "",
+                    "location_id": shop,
+                }
+            ],
+        },
+    )
+    assert stocked.status_code == 201, stocked.text
+    bill = owner.post(
+        "/api/v1/billing/bills",
+        json={
+            "idempotency_key": "null-mobile-bill",
+            "customer_id": customer_id,
+            "name": "No Mobile Customer",
+            "phone": "",
+            "segment": "Private",
+            "vehicle_no": "KL 07 NM 1001",
+            "payment_mode": "Cash",
+            "paid_amount": 7670,
+            "lines": [{"product_id": product_id, "quantity": 1, "price": 6500}],
+            "services": [],
+        },
+    )
+    assert bill.status_code == 201, bill.text
+    assert bill.json()["phone"] in (None, "")
+    db = SessionLocal()
+    try:
+        from app.models.billing import SalesBillLine
+
+        line_id = db.query(SalesBillLine.id).filter(SalesBillLine.bill_id == bill.json()["id"]).one()[0]
+    finally:
+        db.close()
+    missing_purchase = owner.post(
         "/api/v1/complaints",
         json={
             "customer_id": customer_id,
             "brand_code": "MRF",
             "size": "185/65 R15",
+            "reason": "Noise",
+        },
+    )
+    assert missing_purchase.status_code == 422, missing_purchase.text
+    complaint = owner.post(
+        "/api/v1/complaints",
+        json={
+            "customer_id": customer_id,
+            "sales_bill_id": bill.json()["id"],
+            "sales_bill_line_id": line_id,
             "reason": "Noise",
         },
     )

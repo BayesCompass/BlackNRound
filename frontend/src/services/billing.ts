@@ -1,4 +1,4 @@
-import type { BillHistoryItem, BillingBoard, CustomerLookup, Invoice } from "../types/billing"
+import type { BillHistoryItem, BillingBoard, CustomerIntelligence, CustomerLookup, Invoice, PurchaseHistory } from "../types/billing"
 import { api } from "./api"
 
 export async function fetchBilling(): Promise<BillingBoard> {
@@ -18,6 +18,29 @@ export async function lookupCustomer(phone: string): Promise<CustomerLookup> {
 
 export async function searchCustomers(query: string): Promise<{ items: { id: number; name: string; mobile: string | null; segment: string; source_customer_id: string | null; needs_review: boolean }[] }> {
   const response = await api.get("/billing/customer-search", { params: { q: query } })
+  return response.data
+}
+
+export async function fetchPurchaseHistory(params: {
+  customer_id?: number
+  phone?: string
+  page?: number
+  page_size?: number
+}): Promise<PurchaseHistory> {
+  const response = await api.get<PurchaseHistory>("/billing/purchase-history", { params })
+  return response.data
+}
+
+export async function fetchCustomerIntelligence(
+  customerId: number,
+  params: { size?: string; vehicle_no?: string } = {},
+): Promise<CustomerIntelligence> {
+  const query: { size?: string; vehicle_no?: string } = {}
+  const size = params.size?.trim()
+  const vehicleNo = params.vehicle_no?.trim()
+  if (size) query.size = size
+  if (vehicleNo) query.vehicle_no = vehicleNo
+  const response = await api.get<CustomerIntelligence>(`/billing/customers/${customerId}/intelligence`, { params: query })
   return response.data
 }
 

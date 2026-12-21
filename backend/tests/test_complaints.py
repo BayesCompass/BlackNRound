@@ -195,10 +195,19 @@ def test_register_update_and_rate_follow_real_sales() -> None:
             },
         )
         assert bill.status_code == 201, bill.text
+        db = SessionLocal()
+        try:
+            from app.models.billing import SalesBillLine
+
+            line_id = db.query(SalesBillLine.id).filter(SalesBillLine.bill_id == bill.json()["id"]).one()[0]
+        finally:
+            db.close()
         saved = counter.post(
             "/api/v1/complaints",
             json={
                 "phone": "9876500801",
+                "sales_bill_id": bill.json()["id"],
+                "sales_bill_line_id": line_id,
                 "brand_code": "MRF",
                 "size": "185/65 R15",
                 "reason": "Cut or bulge",

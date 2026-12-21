@@ -52,11 +52,46 @@ export function serviceRate(service: BillingService | undefined, tyreQty: number
   return base
 }
 
+export function workshopToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now)
+}
+
+function addDays(iso: string, days: number): string {
+  const [year, month, day] = iso.split("-").map(Number)
+  const next = new Date(Date.UTC(year, (month ?? 1) - 1, (day ?? 1) + days))
+  return next.toISOString().slice(0, 10)
+}
+
+export function followUpFreeServices(
+  bills: {
+    id: number
+    date: string
+    lines: { quantity: number }[]
+    services: { name: string; free: boolean; free_reason?: string }[]
+  }[],
+  rule: { min_tyres: number; follow_up_days?: number; services: string[] },
+  today: string,
+): string[] {
+  const ordered = [...bills].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+  const source = ordered.find((bill) => bill.lines.reduce((sum, line) => sum + line.quantity, 0) >= rule.min_tyres)
+  if (!source || rule.follow_up_days == null) return []
+  if (today > addDays(source.date, rule.follow_up_days)) return []
+  return rule.services.filter(
+    (name) =>
+      !bills.some(
+        (bill) =>
+          bill.date > source.date &&
+          bill.services.some((service) => service.name === name && service.free && service.free_reason === "With 4 tyres"),
+      ),
+  )
+}
+
 export function previewTotal(input: {
   lines: DraftLine[]
   services: DraftService[]
   catalogue: BillingService[]
   freeRule: { min_tyres: number; services: string[] }
+  followUpFree?: string[]
   discountPercent: number
   interstate: boolean
 }): {
@@ -85,7 +120,8 @@ export function previewTotal(input: {
       item.charge === false ||
       (item.charge !== true &&
         ((tyreQty >= input.freeRule.min_tyres && input.freeRule.services.includes(item.name)) ||
-          (bridgestone && item.name === "Nitrogen")))
+          (bridgestone && item.name === "Nitrogen") ||
+          (tyreQty === 0 && (input.followUpFree ?? []).includes(item.name))))
     return { name: item.name, value, free }
   })
   const serviceAmount = serviceRows.filter((row) => !row.free).reduce((sum, row) => sum + row.value, 0)

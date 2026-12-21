@@ -15,7 +15,23 @@ Black'N'Round is a tyre-workshop application with a React browser, a FastAPI API
 
 ## Reference data and import constraints
 
-Sample customers, stock, sales, purchases, and financial history are not in the database.
+Sample customers, stock, sales, purchases, and financial history are not loaded into the workshop database.
+
+## Synthetic demo database
+
+`black_n_round_demo` is an isolated database of fictional customers, vehicles, stock, and bills. The generator reads `.env` to build the demo connection and never writes `.env`. It refuses to run unless the connected database is exactly `black_n_round_demo`. It does not open `black_n_round`, `black_n_round_test`, or `black_n_round_pytest`.
+
+```bash
+backend/.venv/bin/python backend/scripts/generate_demo_data.py
+```
+
+If the demo database already holds a finished dataset, the same command checks it and leaves the rows unchanged. To drop and recreate only `black_n_round_demo`, then generate again:
+
+```bash
+backend/.venv/bin/python backend/scripts/generate_demo_data.py --rebuild
+```
+
+The generation manifest is `backend/scripts/demo_generation_manifest.json`. To point a local API at the demo data, set `DATABASE_URL` for that process only. Do not change `.env`.
 
 ## Run locally
 

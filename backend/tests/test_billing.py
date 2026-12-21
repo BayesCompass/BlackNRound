@@ -652,3 +652,220 @@ def test_concurrent_bills_receive_unique_numbers() -> None:
         owner.close()
         other.close()
         _reset()
+
+
+def _customer_name(mobile: str) -> str:
+    db = SessionLocal()
+    try:
+        from app.models.billing import Customer
+
+        return db.query(Customer).filter(Customer.mobile == mobile).one().name
+    finally:
+        db.close()
+
+
+def _bill_count() -> int:
+    db = SessionLocal()
+    try:
+        from app.models.billing import SalesBill
+
+        return db.query(SalesBill).count()
+    finally:
+        db.close()
+
+
+def test_existing_customer_blank_name_is_rejected_without_changes() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        product_id = _stocked(owner, quantity=4)
+        created = owner.post("/api/v1/billing/bills", json=_bill(product_id, idempotency_key="named"))
+        assert created.status_code == 201, created.text
+        before_bills = _bill_count()
+        rejected = owner.post(
+            "/api/v1/billing/bills",
+            json=_bill(product_id, idempotency_key="blank-existing", name="", paid_amount=15340),
+        )
+        assert rejected.status_code == 422, rejected.text
+        assert "name" in rejected.text.lower()
+        assert _customer_name("9876500701") == "Anil Kumar"
+        assert _bill_count() == before_bills
+        found = owner.get("/api/v1/billing/customers/9876500701")
+        assert found.status_code == 200, found.text
+        blank_id = owner.post(
+            "/api/v1/billing/bills",
+            json=_bill(product_id, idempotency_key="blank-id", customer_id=found.json()["id"], name="   "),
+        )
+        assert blank_id.status_code == 422, blank_id.text
+        assert _customer_name("9876500701") == "Anil Kumar"
+        assert _bill_count() == before_bills
+    finally:
+        owner.close()
+        _reset()
+
+
+def test_walk_in_bill_keeps_blank_name_as_walk_in_customer() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        product_id = _stocked(owner, quantity=2)
+        created = owner.post(
+            "/api/v1/billing/bills",
+            json=_bill(product_id, idempotency_key="walk-in", phone="9876500799", name="", paid_amount=15340),
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["customer"] == "Walk-in customer"
+        assert _customer_name("9876500799") == "Walk-in customer"
+    finally:
+        owner.close()
+        _reset()
+
+
+def _alignment_total() -> float:
+    return 649.0
+
+
+def test_service_bill_totals_follow_purchase_history_and_payment_must_match() -> None:
+    _reset()
+    owner = _client("owner", _OWNER)
+    try:
+        product_id = _stocked(owner, quantity=8)
+        fresh = owner.post(
+            "/api/v1/billing/bills",
+            json={
+                "idempotency_key": "svc-new",
+                "phone": "9876500781",
+                "name": "Kiran Das",
+                "segment": "Private",
+                "payment_mode": "UPI",
+                "paid_amount": _alignment_total(),
+                "lines": [],
+                "services": [{"name": "Alignment"}],
+            },
+        )
+        assert fresh.status_code == 201, fresh.text
+        assert fresh.json()["total"] == _alignment_total()
+        assert fresh.json()["services"][0]["free"] is False
+
+        mismatch = owner.post(
+            "/api/v1/billing/bills",
+            json={
+                "idempotency_key": "svc-mismatch",
+                "phone": "9876500782",
+                "name": "Kiran Das",
+                "segment": "Private",
+                "payment_mode": "Cash",
+                "paid_amount": 100,
+                "lines": [],
+                "services": [{"name": "Alignment"}],
+            },
+        )
+        assert mismatch.status_code == 422, mismatch.text
+        assert "Payment amount must match the bill total." in mismatch.text
+
+        purchased = owner.post(
+            "/api/v1/billing/bills",
+            json=_bill(
+                product_id,
+                idempotency_key="four-tyres",
+                phone="9876500783",
+                name="Meera Shah",
+                lines=[{"product_id": product_id, "quantity": 4, "price": 6500}],
+                services=[{"name": "Alignment"}],
+                paid_amount=30680,
+            ),
+        )
+        assert purchased.status_code == 201, purchased.text
+        assert purchased.json()["services"][0]["free"] is True
+        assert purchased.json()["total"] == 30680
+
+        charged_follow_up = owner.post(
+            "/api/v1/billing/bills",
+            json={
+                "idempotency_key": "follow-wrong-pay",
+                "phone": "9876500783",
+                "name": "Meera Shah",
+                "segment": "Private",
+                "payment_mode": "Card",
+                "paid_amount": _alignment_total(),
+                "lines": [],
+                "services": [{"name": "Alignment"}],
+            },
+        )
+        assert charged_follow_up.status_code == 422, charged_follow_up.text
+        assert "Payment amount must match the bill total." in charged_follow_up.text
+
+        follow_up = owner.post(
+            "/api/v1/billing/bills",
+            json={
+                "idempotency_key": "follow-free",
+                "phone": "9876500783",
+                "name": "Meera Shah",
+                "segment": "Private",
+                "payment_mode": "Card",
+                "paid_amount": 0,
+                "lines": [],
+                "services": [{"name": "Alignment"}],
+            },
+        )
+        assert follow_up.status_code == 201, follow_up.text
+        invoice = follow_up.json()
+        assert invoice["service_only"] is True
+        assert invoice["total"] == 0
+        assert invoice["services"][0]["free"] is True
+        assert invoice["services"][0]["amount"] == 0
+
+        db = SessionLocal()
+        try:
+            from datetime import timedelta
+
+            from app.models.billing import SalesBill
+
+            source = db.query(SalesBill).filter(SalesBill.idempotency_key == "four-tyres").one()
+            used = db.query(SalesBill).filter(SalesBill.idempotency_key == "follow-free").one()
+            source.bill_date = source.bill_date - timedelta(days=1)
+            db.commit()
+            assert used.bill_date > source.bill_date
+        finally:
+            db.close()
+
+        again = owner.post(
+            "/api/v1/billing/bills",
+            json={
+                "idempotency_key": "follow-used",
+                "phone": "9876500783",
+                "name": "Meera Shah",
+                "segment": "Private",
+                "payment_mode": "UPI",
+                "paid_amount": _alignment_total(),
+                "lines": [],
+                "services": [{"name": "Alignment"}],
+            },
+        )
+        assert again.status_code == 201, again.text
+        assert again.json()["total"] == _alignment_total()
+        assert again.json()["services"][0]["free"] is False
+
+        mixed = owner.post(
+            "/api/v1/billing/bills",
+            json=_bill(
+                product_id,
+                idempotency_key="mixed-free",
+                phone="9876500784",
+                name="Mixed Buyer",
+                lines=[{"product_id": product_id, "quantity": 4, "price": 6500}],
+                services=[{"name": "Alignment"}],
+                paid_amount=30680,
+            ),
+        )
+        assert mixed.status_code == 201, mixed.text
+        assert mixed.json()["services"][0]["free"] is True
+        assert mixed.json()["total"] == 30680
+        db = SessionLocal()
+        try:
+            assert db.scalar(text("SELECT current_database()")) == "black_n_round_pytest"
+        finally:
+            db.close()
+    finally:
+        owner.close()
+        _reset()

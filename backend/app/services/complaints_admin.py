@@ -17,7 +17,6 @@ from app.models.billing import (
     Customer,
     SalesBill,
     SalesBillLine,
-    Vehicle,
 )
 from app.models.products import CatalogueBrand, TyreSize
 from app.schemas.billing import ComplaintCreate, ComplaintUpdate
@@ -103,6 +102,23 @@ def read_board(db: Session, actor: User) -> dict:
     open_count = sum(1 for row in complaints if row.status == "Open")
     sent = sum(1 for row in complaints if row.status == "Sent to brand")
     resolved = sum(1 for row in complaints if row.status == "Resolved")
+    shown = complaints[:40]
+    bill_ids = [row.sales_bill_id for row in shown if row.sales_bill_id is not None]
+    line_ids = [row.sales_bill_line_id for row in shown if row.sales_bill_line_id is not None]
+    bills = {
+        bill.id: bill
+        for bill in (
+            db.query(SalesBill)
+            .filter(SalesBill.id.in_(bill_ids), SalesBill.dealer_setup_id == workshop_id)
+            .all()
+            if bill_ids
+            else []
+        )
+    }
+    lines = {
+        line.id: line
+        for line in (db.query(SalesBillLine).filter(SalesBillLine.id.in_(line_ids)).all() if line_ids else [])
+    }
     return {
         "open": open_count,
         "sent_to_brand": sent,
@@ -111,12 +127,13 @@ def read_board(db: Session, actor: User) -> dict:
         "brands": [{"code": row.code, "name": row.name} for row in brands],
         "sizes": sizes,
         "rates": rates,
-        "items": [_item(row) for row in complaints[:40]],
+        "items": [_item(row, bills.get(row.sales_bill_id), lines.get(row.sales_bill_line_id)) for row in shown],
         "total": len(complaints),
     }
 
 
-def _item(row: Complaint) -> dict:
+def _item(row: Complaint, bill: SalesBill | None = None, line: SalesBillLine | None = None) -> dict:
+    linked_line = line if bill is not None and line is not None and line.bill_id == bill.id else None
     return {
         "id": row.id,
         "date": row.complained_on.isoformat(),
@@ -125,6 +142,10 @@ def _item(row: Complaint) -> dict:
         "vehicle": row.vehicle_no,
         "brand_code": row.brand_code,
         "size": row.size,
+        "pattern": linked_line.pattern if linked_line is not None else None,
+        "sales_bill_id": row.sales_bill_id,
+        "sales_bill_line_id": row.sales_bill_line_id,
+        "invoice_number": bill.number if bill is not None else None,
         "reason": row.reason,
         "note": row.note,
         "status": row.status,
@@ -140,21 +161,6 @@ def create_complaint(db: Session, actor: User, payload: ComplaintCreate) -> dict
     reason = payload.reason or ""
     if reason not in COMPLAINT_REASONS:
         raise AuthFailure(422, "Choose a complaint reason.")
-    brand = (
-        db.query(CatalogueBrand)
-        .filter(CatalogueBrand.dealer_setup_id == workshop_id, CatalogueBrand.code == (payload.brand_code or ""))
-        .one_or_none()
-    )
-    if brand is None:
-        raise AuthFailure(422, "Choose a brand.")
-    size = (payload.size or "").strip()
-    known = (
-        db.query(TyreSize.id)
-        .filter(TyreSize.dealer_setup_id == workshop_id, TyreSize.label == size)
-        .first()
-    )
-    if known is None:
-        raise AuthFailure(422, "Choose a size from the catalogue.")
     customer = None
     if payload.customer_id is not None:
         customer = db.get(Customer, payload.customer_id)
@@ -170,23 +176,39 @@ def create_complaint(db: Session, actor: User, payload: ComplaintCreate) -> dict
             .filter(Customer.dealer_setup_id == workshop_id, Customer.mobile == phone)
             .one_or_none()
         )
-    vehicle_no = ""
-    name = (payload.name or "").strip()[:120] or "Walk-in"
-    if customer is not None:
-        name = customer.name
-        vehicle = db.query(Vehicle).filter(Vehicle.customer_id == customer.id).order_by(Vehicle.id).first()
-        if vehicle is not None:
-            vehicle_no = vehicle.vehicle_no
+        if customer is None:
+            raise AuthFailure(404, "Customer not found.")
+    else:
+        raise AuthFailure(422, "Find the customer before saving a complaint.")
+    if payload.sales_bill_id is None or payload.sales_bill_line_id is None:
+        raise AuthFailure(422, "Select the invoice and the tyre that was sold.")
+    bill = db.get(SalesBill, payload.sales_bill_id)
+    if bill is None or bill.dealer_setup_id != workshop_id:
+        raise AuthFailure(404, "Invoice not found.")
+    if bill.customer_id != customer.id:
+        raise AuthFailure(422, "That invoice does not belong to this customer.")
+    line = db.get(SalesBillLine, payload.sales_bill_line_id)
+    if line is None or line.bill_id != bill.id:
+        raise AuthFailure(422, "That tyre is not on the selected invoice.")
+    if bill.service_only or not line.brand_code or not line.size or not line.pattern or line.quantity < 1:
+        raise AuthFailure(422, "That invoice has no tyre purchase.")
+    # Brand, pattern, and size come from the stored bill line. Client values are ignored.
+    brand_code = line.brand_code
+    size = line.size
+    vehicle_no = bill.vehicle_no or ""
+    name = customer.name
     note = (payload.note or "").strip()[:240]
     row = Complaint(
         dealer_setup_id=workshop_id,
-        customer_id=customer.id if customer else None,
+        customer_id=customer.id,
         complained_on=workshop_today(),
         customer_name=name,
         phone=phone,
         vehicle_no=vehicle_no,
-        brand_code=brand.code,
+        brand_code=brand_code,
         size=size,
+        sales_bill_id=bill.id,
+        sales_bill_line_id=line.id,
         reason=reason,
         note=note,
         status="Open",
@@ -195,7 +217,14 @@ def create_complaint(db: Session, actor: User, payload: ComplaintCreate) -> dict
     db.add(row)
     db.flush()
     db.add(ComplaintEvent(complaint_id=row.id, status="Open", actor_user_id=actor.id))
-    _record(db, workshop_id, "complaint.created", f"{brand.code} {size}", actor_id=actor.id, subject_id=None)
+    _record(
+        db,
+        workshop_id,
+        "complaint.created",
+        f"{brand_code} {line.pattern} {size} on {bill.number}",
+        actor_id=actor.id,
+        subject_id=None,
+    )
     db.commit()
     return read_board(db, actor)
 

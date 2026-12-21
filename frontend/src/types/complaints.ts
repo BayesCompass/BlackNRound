@@ -6,6 +6,10 @@ export type ComplaintItem = {
   vehicle: string
   brand_code: string
   size: string
+  pattern: string | null
+  sales_bill_id: number | null
+  sales_bill_line_id: number | null
+  invoice_number: string | null
   reason: string
   note: string
   status: string

@@ -1281,6 +1281,13 @@ h2.sec small {
 
 .tw {
   overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tw table {
+  width: max-content;
+  min-width: 100%;
 }
 
 table {
@@ -1569,5 +1576,279 @@ tbody tr:last-child td {
 
   .gstrip {
     flex-wrap: wrap;
+  }
+}
+
+.accounts .seg {
+  display: inline-flex;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 3px;
+}
+
+.accounts .seg button {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 7px 18px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.accounts .seg button.on {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+
+.accounts .grid {
+  display: grid;
+  gap: 18px;
+}
+
+.accounts .g2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gtot td {
+  border-top: 2px solid var(--line);
+  font-weight: 600;
+}
+
+.gtiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.gtile {
+  padding: 18px 20px;
+  border-top: 4px solid var(--brand);
+}
+
+.gtile .gh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.gtile .gh b {
+  display: block;
+  font-size: 15px;
+}
+
+.gtile .gh small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.gtag {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.gl {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.gl span {
+  flex: 1;
+  color: var(--muted);
+}
+
+.gl.s span {
+  color: inherit;
+  font-weight: 600;
+}
+
+.gbig {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+}
+
+.gbig span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.gbig b {
+  display: block;
+  font-size: 28px;
+  font-family: var(--font-display);
+  margin: 2px 0 4px;
+}
+
+.gbig small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.bill-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.bill-head .seg {
+  display: inline-flex;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.bill-head .seg button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 8px 16px;
+  border-radius: 7px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.bill-head .seg button.on {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 600;
+}
+
+.bill-head .sp {
+  flex: 1;
+}
+
+.bill-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(320px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.bill-grid .card {
+  margin-bottom: 18px;
+}
+
+.bill-grid .card:last-child {
+  margin-bottom: 0;
+}
+
+.bcust {
+  background: var(--accent-soft);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-top: 12px;
+}
+
+.bcust b {
+  color: var(--accent);
+}
+
+.bnew {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 12px;
+}
+
+.bill-invoices {
+  display: grid;
+  gap: 10px;
+}
+
+.bill-invoice {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--surface2);
+}
+
+.bill-invoice ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.brec {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.brc {
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.brk {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--surface2);
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+.brc:first-of-type .brk {
+  background: linear-gradient(135deg, var(--brand), var(--brand-2));
+  color: #fff;
+}
+
+.brc .t {
+  font-weight: 700;
+}
+
+.bill-ai {
+  margin-top: 14px;
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+}
+
+@media (max-width: 1100px) {
+  .bill-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 860px) {
+  .bill-grid .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .accounts .g2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gtiles {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

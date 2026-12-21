@@ -244,6 +244,8 @@ class Complaint(Base):
     vehicle_no: Mapped[str] = mapped_column(String(20), nullable=False, server_default="")
     brand_code: Mapped[str] = mapped_column(String(8), nullable=False)
     size: Mapped[str] = mapped_column(String(32), nullable=False)
+    sales_bill_id: Mapped[int | None] = mapped_column(ForeignKey("sales_bills.id", ondelete="RESTRICT"))
+    sales_bill_line_id: Mapped[int | None] = mapped_column(ForeignKey("sales_bill_lines.id", ondelete="RESTRICT"))
     reason: Mapped[str] = mapped_column(String(40), nullable=False)
     note: Mapped[str] = mapped_column(String(240), nullable=False, server_default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="Open")

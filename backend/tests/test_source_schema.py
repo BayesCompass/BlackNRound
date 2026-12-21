@@ -92,7 +92,14 @@ def test_migration_targets_the_test_database() -> None:
         name = db.execute(text("SELECT current_database()")).scalar()
         revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar()
         assert name == "black_n_round_pytest"
-        assert revision == "c9e4b17a60d2"
+        assert revision == "d2f6a81c4e90"
+        purchase_columns = db.execute(
+            text(
+                "SELECT count(*) FROM information_schema.columns "
+                "WHERE table_name = 'complaints' AND column_name IN ('sales_bill_id', 'sales_bill_line_id')"
+            )
+        ).scalar()
+        assert purchase_columns == 2
         mobile_null = db.execute(
             text(
                 "SELECT is_nullable FROM information_schema.columns "

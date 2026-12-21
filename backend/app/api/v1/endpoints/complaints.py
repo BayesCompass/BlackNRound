@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_module
@@ -13,6 +13,25 @@ router = APIRouter()
 @router.get("/complaints")
 def read_complaints(db: Session = Depends(get_db), actor: User = Depends(require_module("complaints"))) -> dict:
     return complaints_admin.read_board(db, actor)
+
+
+@router.get("/complaints/purchase-history")
+def read_complaint_purchase_history(
+    customer_id: int | None = Query(default=None),
+    phone: str | None = Query(default=None),
+    page: int = Query(default=1),
+    page_size: int = Query(default=20),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_module("complaints")),
+) -> dict:
+    return billing_admin.purchase_history(
+        db,
+        actor,
+        customer_id=customer_id,
+        phone=phone,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/complaints/customers")

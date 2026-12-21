@@ -218,14 +218,29 @@ def test_sales_stock_service_and_date_boundaries_reconcile() -> None:
             json={"phone": "9876500902", "name": "Lost", "size": "185/65 R15", "quantity": 2, "reason": "Size out of stock"},
         )
         assert lost.status_code == 201, lost.text
+        db = SessionLocal()
+        try:
+            from app.models.billing import SalesBillLine
+
+            line_id = db.query(SalesBillLine.id).filter(SalesBillLine.bill_id == created.json()["id"]).one()[0]
+        finally:
+            db.close()
+        missing_purchase = owner.post(
+            "/api/v1/complaints",
+            json={
+                "phone": "9876500901",
+                "brand_code": "MRF",
+                "size": "185/65 R15",
+                "reason": "Noise",
+            },
+        )
+        assert missing_purchase.status_code == 422, missing_purchase.text
         complaint = owner.post(
             "/api/v1/complaints",
             json={
                 "phone": "9876500901",
-                "customer_name": "Analytics Customer",
-                "vehicle_no": "KL 07 AN 1001",
-                "brand_code": "MRF",
-                "size": "185/65 R15",
+                "sales_bill_id": created.json()["id"],
+                "sales_bill_line_id": line_id,
                 "reason": "Noise",
                 "note": "",
             },

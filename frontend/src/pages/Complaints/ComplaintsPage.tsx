@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
-import { fetchComplaints, lookupCustomer, saveComplaint, searchComplaintCustomers, updateComplaint } from "../../services/complaints"
+import { fetchComplaintPurchaseHistory, fetchComplaints, saveComplaint, searchComplaintCustomers, updateComplaint } from "../../services/complaints"
+import type { PurchaseHistory } from "../../types/billing"
 import type { ComplaintBoard } from "../../types/complaints"
 import { errorMessage } from "../../utils/errors"
 import { shortDate } from "../Billing/billingMath"
 
 const REASONS = ["Cut or bulge", "Early wear", "Uneven wear", "Puncture", "Vibration", "Noise", "Defect", "Other"]
+
+function tyrePurchaseLabel(lines: { quantity: number }[]): string {
+  const tyres = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const lineWord = lines.length === 1 ? "tyre line" : "tyre lines"
+  const tyreWord = tyres === 1 ? "tyre" : "tyres"
+  return `${lines.length} ${lineWord} · ${tyres} ${tyreWord}`
+}
 const STATUSES = ["Open", "Sent to brand", "Resolved"]
 
 export function ComplaintsPage() {
@@ -18,8 +26,10 @@ export function ComplaintsPage() {
   const [customerQuery, setCustomerQuery] = useState("")
   const [customerMatches, setCustomerMatches] = useState<{ id: number; name: string; mobile: string | null; source_customer_id: string | null }[]>([])
   const [filled, setFilled] = useState("")
-  const [brand, setBrand] = useState("MRF")
-  const [size, setSize] = useState("185/65 R15")
+  const [history, setHistory] = useState<PurchaseHistory | null>(null)
+  const [historyNote, setHistoryNote] = useState<string | null>(null)
+  const [billId, setBillId] = useState<number | null>(null)
+  const [lineId, setLineId] = useState<number | null>(null)
   const [reason, setReason] = useState(REASONS[0])
   const [note, setNote] = useState("")
   const [resolution, setResolution] = useState<Record<number, string>>({})
@@ -27,11 +37,28 @@ export function ComplaintsPage() {
 
   function apply(next: ComplaintBoard) {
     setBoard(next)
-    if (next.brands[0] && !next.brands.some((row) => row.code === brand)) {
-      setBrand(next.brands[0].code)
-    }
-    if (next.sizes[0] && !next.sizes.includes(size)) {
-      setSize(next.sizes[0])
+  }
+
+  const selectedBill = history?.bills.find((bill) => bill.id === billId) ?? null
+  const selectedLine = selectedBill?.lines.find((line) => line.id === lineId) ?? null
+
+  async function loadHistory(params: { customer_id?: number; phone?: string }) {
+    setHistory(null)
+    setBillId(null)
+    setLineId(null)
+    setHistoryNote("Looking up invoices…")
+    try {
+      const next = await fetchComplaintPurchaseHistory({ ...params, page: 1, page_size: 100 })
+      setHistory(next)
+      setCustomerId(next.customer.id)
+      setPhone(next.customer.mobile ?? "")
+      const vehicle = next.customer.vehicles[0]?.vehicle_no
+      setFilled([next.customer.name, vehicle].filter(Boolean).join(" · "))
+      setHistoryNote(next.total === 0 ? "This customer has no invoices." : next.total > next.bills.length ? `Showing ${next.bills.length} of ${next.total} invoices.` : null)
+    } catch (error) {
+      setCustomerId(null)
+      setFilled("")
+      setHistoryNote(errorMessage(error, "Purchase history could not be loaded."))
     }
   }
 
@@ -41,8 +68,6 @@ export function ComplaintsPage() {
       .then((next) => {
         if (controller.signal.aborted) return
         setBoard(next)
-        if (next.brands[0]) setBrand(next.brands[0].code)
-        if (next.sizes[0]) setSize(next.sizes[0])
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setProblem(errorMessage(error, "Complaints could not be loaded."))
@@ -55,28 +80,41 @@ export function ComplaintsPage() {
     const digits = value.replace(/\D/g, "")
     if (digits.length !== 10) {
       setFilled("")
+      setHistory(null)
+      setHistoryNote(null)
+      setBillId(null)
+      setLineId(null)
       return
     }
-    try {
-      const customer = await lookupCustomer(digits)
-      const vehicle = customer.vehicles[0]?.vehicle_no
-      setFilled([customer.name, vehicle].filter(Boolean).join(" · "))
-    } catch {
-      setFilled("Walk-in")
-    }
+    await loadHistory({ phone: digits })
   }
 
   async function save() {
+    if (customerId == null || billId == null || lineId == null) {
+      setProblem("Select the customer, invoice, and tyre before saving.")
+      return
+    }
     setBusy(true)
     setProblem(null)
     try {
-      const next = await saveComplaint({ customer_id: customerId, phone, brand_code: brand, size, reason, note })
+      const next = await saveComplaint({
+        customer_id: customerId,
+        phone,
+        sales_bill_id: billId,
+        sales_bill_line_id: lineId,
+        reason,
+        note,
+      })
       apply(next)
       setToast("Complaint saved")
       setPhone("")
       setCustomerId(null)
       setCustomerQuery("")
       setFilled("")
+      setHistory(null)
+      setHistoryNote(null)
+      setBillId(null)
+      setLineId(null)
       setNote("")
     } catch (error) {
       setProblem(errorMessage(error, "The complaint could not be saved."))
@@ -149,6 +187,7 @@ export function ComplaintsPage() {
                     setFilled(`${row.name}${row.mobile ? "" : " · Number unavailable"}`)
                     setCustomerMatches([])
                     setCustomerQuery(row.name)
+                    void loadHistory({ customer_id: row.id })
                   }}>
                     {row.name}{row.source_customer_id ? ` · ${row.source_customer_id}` : ""}{row.mobile ? ` · ${row.mobile}` : " · Number unavailable"}
                   </button>
@@ -160,25 +199,54 @@ export function ComplaintsPage() {
               <input id="c-phone" inputMode="tel" placeholder="Optional if the customer has no mobile" value={phone} onChange={(event) => { setCustomerId(null); void onPhone(event.target.value) }} />
             </div>
             <div className="f">
-              <label htmlFor="c-brand">Brand</label>
-              <select id="c-brand" value={brand} onChange={(event) => setBrand(event.target.value)}>
-                {board.brands.map((row) => (
-                  <option key={row.code} value={row.code}>
-                    {row.name}
+              <label htmlFor="c-invoice">Invoice</label>
+              <select
+                id="c-invoice"
+                value={billId ?? ""}
+                disabled={!history || history.bills.length === 0}
+                onChange={(event) => {
+                  const next = event.target.value ? Number(event.target.value) : null
+                  setBillId(next)
+                  setLineId(null)
+                }}
+              >
+                <option value="">Select an invoice</option>
+                {(history?.bills ?? []).map((bill) => (
+                  <option key={bill.id} value={bill.id}>
+                    {bill.number} · {bill.date} · {bill.service_only ? "Service only" : tyrePurchaseLabel(bill.lines)}
                   </option>
-                ))}
-              </select>
-            </div>
-            <div className="f">
-              <label htmlFor="c-size">Size</label>
-              <select id="c-size" value={size} onChange={(event) => setSize(event.target.value)}>
-                {(board.sizes.length ? board.sizes : [size]).map((item) => (
-                  <option key={item}>{item}</option>
                 ))}
               </select>
             </div>
           </div>
           {filled ? <p className="note">{filled}</p> : null}
+          {historyNote ? <p className="note">{historyNote}</p> : null}
+          {selectedBill ? (
+            <div className="f" style={{ marginTop: 10 }}>
+              <label>Tyre on this invoice</label>
+              {selectedBill.service_only || selectedBill.lines.length === 0 ? (
+                <p className="note">This invoice has no tyre purchase and cannot be used for a tyre complaint.</p>
+              ) : (
+                <div className="chips">
+                  {selectedBill.lines.map((line) => (
+                    <button
+                      key={line.id}
+                      type="button"
+                      className={`chip${lineId === line.id ? " on" : ""}`}
+                      onClick={() => setLineId(line.id)}
+                    >
+                      {line.brand_name} {line.pattern} {line.size} · qty {line.quantity}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+          {selectedLine ? (
+            <p className="note">
+              {selectedLine.brand_name} · {selectedLine.pattern} · {selectedLine.size}
+            </p>
+          ) : null}
           <div className="f" style={{ marginTop: 10 }}>
             <label>Reason</label>
             <div className="chips">
@@ -194,10 +262,10 @@ export function ComplaintsPage() {
             <input id="c-note" placeholder="e.g. bulge on outer sidewall" value={note} onChange={(event) => setNote(event.target.value)} />
           </div>
           <div className="row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn pri" disabled={busy} onClick={() => void save()}>
+            <button type="button" className="btn pri" disabled={busy || lineId == null} onClick={() => void save()}>
               Save complaint
             </button>
-            <span className="note">Track each complaint until it is resolved.</span>
+            <span className="note">Select the invoice and tyre that were sold. Track each complaint until it is resolved.</span>
           </div>
         </section>
         <section className="card">
@@ -236,7 +304,9 @@ export function ComplaintsPage() {
                   <th>Customer</th>
                   <th>Phone</th>
                   <th>Vehicle</th>
+                  <th>Invoice</th>
                   <th>Brand</th>
+                  <th>Pattern</th>
                   <th>Size</th>
                   <th>Reason</th>
                   <th>Note</th>
@@ -250,7 +320,9 @@ export function ComplaintsPage() {
                     <td>{row.customer}</td>
                     <td>{row.phone || "Number unavailable"}</td>
                     <td>{row.vehicle}</td>
+                    <td>{row.invoice_number || "—"}</td>
                     <td>{board.brands.find((brandRow) => brandRow.code === row.brand_code)?.name ?? row.brand_code}</td>
+                    <td>{row.pattern || "—"}</td>
                     <td>{row.size}</td>
                     <td>{row.reason}</td>
                     <td>

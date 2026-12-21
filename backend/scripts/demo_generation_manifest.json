@@ -1,0 +1,53 @@
+{
+  "status": "complete",
+  "database": "black_n_round_demo",
+  "revision": "d2f6a81c4e90",
+  "seed": 20241221,
+  "date_start": "2024-01-03",
+  "date_end": "2026-12-21",
+  "stock_receipt_on": "2023-12-20",
+  "selling_price_source": "Product master RSP, stored as the demo selling price because the master selling price is blank.",
+  "purchase_rate_source": "Product master basic dealer price.",
+  "invoice_prefixes": [
+    "INV/23-24/",
+    "INV/24-25/",
+    "INV/25-26/",
+    "INV/26-27/"
+  ],
+  "generation": {
+    "customers": 400,
+    "customers_without_bills": 50,
+    "customers_with_one_bill": 140,
+    "customers_with_two_to_six_bills": 210,
+    "stable_customer_ids": "SYN0001 through SYN0400",
+    "stable_bill_keys": "syn-bill-0001 sequential",
+    "historical_dates": "Process-local workshop_today override, restored after each bill and on failure.",
+    "stock_and_bills": "Posted through inward receipt and create_bill."
+  },
+  "counts": {
+    "customers": 400,
+    "vehicles": 680,
+    "bills": 1250,
+    "products": 276,
+    "purchase_invoices": 10,
+    "payments": 1102,
+    "stock_lots": 271,
+    "sale_movements": 1102,
+    "customers_without_bills": 50,
+    "free_services_with_four_tyres": 654,
+    "free_follow_up_services": 148,
+    "zero_total_bills": 148,
+    "financial_years": [
+      "23-24",
+      "24-25",
+      "25-26",
+      "26-27"
+    ],
+    "stock_received": 3701,
+    "stock_sold": 2617,
+    "stock_unsold": 1084,
+    "database": "black_n_round_demo",
+    "revision": "d2f6a81c4e90"
+  },
+  "purchase_invoices_posted": 10
+}

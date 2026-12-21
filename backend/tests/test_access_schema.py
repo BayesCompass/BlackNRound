@@ -431,7 +431,13 @@ def test_migration_downgrade_and_upgrade_preserve_existing_rows() -> None:
         )
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.connect() as connection:
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "c9e4b17a60d2"
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "d2f6a81c4e90"
+            assert connection.execute(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'complaints' AND column_name IN ('sales_bill_id', 'sales_bill_line_id')"
+                )
+            ).scalar_one() == 2
             assert connection.execute(text("SELECT count(*) FROM locations WHERE code = 'SHOP' AND is_main IS TRUE")).scalar_one() == 1
             assert connection.execute(text("SELECT count(*) FROM users")).scalar_one() == 0
             for table, count in before.items():

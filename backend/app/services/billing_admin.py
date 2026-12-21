@@ -229,6 +229,36 @@ def lookup_customer(db: Session, actor: User, phone: str) -> dict:
     return _customer_payload(db, customer)
 
 
+_PG_INTEGER_MAX = 2_147_483_647
+
+
+def _customer_id_from_query(needle: str) -> int | None:
+    """Convert a query to a customer id only when it is a safe integer.
+
+    Mobile numbers stay strings. A 10-digit mobile can exceed the PostgreSQL
+    integer range, so it must not be compared with customers.id.
+    """
+    if not needle.isdigit() or needle.startswith("0") or len(needle) > 10:
+        return None
+    if len(needle) == 10 and needle > str(_PG_INTEGER_MAX):
+        return None
+    value = int(needle)
+    if value < 1 or value > _PG_INTEGER_MAX:
+        return None
+    return value
+
+
+def _search_item(row: Customer) -> dict:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "mobile": row.mobile,
+        "segment": row.segment,
+        "source_customer_id": row.source_customer_id,
+        "needs_review": bool(row.needs_review),
+    }
+
+
 def search_customers(db: Session, actor: User, query: str) -> dict:
     needle = (query or "").strip()
     if not needle:
@@ -246,38 +276,51 @@ def search_customers(db: Session, actor: User, query: str) -> dict:
         )
         .all()
     ]
+    customer_id = _customer_id_from_query(needle)
+    exact_filters = [
+        func.lower(Customer.source_customer_id) == needle.lower(),
+        Customer.mobile == needle,
+    ]
+    if customer_id is not None:
+        exact_filters.append(Customer.id == customer_id)
+    exact_match = exact_filters[0]
+    for item in exact_filters[1:]:
+        exact_match = exact_match | item
+    exact_rows = (
+        db.query(Customer)
+        .filter(Customer.dealer_setup_id == actor.dealer_setup_id, exact_match)
+        .all()
+    )
+
+    def exact_rank(row: Customer) -> tuple[int, int]:
+        if customer_id is not None and row.id == customer_id:
+            return (0, row.id)
+        if row.source_customer_id and row.source_customer_id.lower() == needle.lower():
+            return (1, row.id)
+        return (2, row.id)
+
+    exact_rows.sort(key=exact_rank)
+    exact_ids = [row.id for row in exact_rows]
+
     filters = [
         Customer.name.ilike(pattern),
         Customer.mobile.ilike(pattern),
         Customer.source_customer_id.ilike(pattern),
     ]
-    if needle.isdigit():
-        filters.append(Customer.id == int(needle))
+    if customer_id is not None:
+        filters.append(Customer.id == customer_id)
     if vehicle_ids:
         filters.append(Customer.id.in_(vehicle_ids))
     match = filters[0]
     for item in filters[1:]:
         match = match | item
-    rows = (
-        db.query(Customer)
-        .filter(Customer.dealer_setup_id == actor.dealer_setup_id, match)
-        .order_by(Customer.name, Customer.id)
-        .limit(20)
-        .all()
-    )
-    return {
-        "items": [
-            {
-                "id": row.id,
-                "name": row.name,
-                "mobile": row.mobile,
-                "segment": row.segment,
-                "source_customer_id": row.source_customer_id,
-                "needs_review": bool(row.needs_review),
-            }
-            for row in rows
-        ]
-    }
+    partial_query = db.query(Customer).filter(Customer.dealer_setup_id == actor.dealer_setup_id, match)
+    if exact_ids:
+        partial_query = partial_query.filter(Customer.id.notin_(exact_ids))
+    remaining = max(0, 20 - len(exact_rows))
+    partial_rows = partial_query.order_by(Customer.name, Customer.id).limit(remaining).all() if remaining else []
+    rows = [*exact_rows, *partial_rows][:20]
+    return {"items": [_search_item(row) for row in rows]}
 
 
 def read_customer(db: Session, actor: User, customer_id: int) -> dict:
@@ -531,7 +574,7 @@ def create_bill(db: Session, actor: User, payload: BillCreate) -> tuple[dict, bo
         return _invoice(db, existing), False
 
     phone = _optional_phone(payload.phone)
-    name = _text(payload.name, 120) or "Walk-in customer"
+    entered_name = _text(payload.name, 120)
     segment = payload.segment if payload.segment in SEGMENTS else "Private"
     payment_mode = normalize_payment_method(payload.payment_mode)
     if payment_mode not in BILL_PAYMENTS:
@@ -629,6 +672,9 @@ def create_bill(db: Session, actor: User, payload: BillCreate) -> tuple[dict, bo
         )
     else:
         raise AuthFailure(422, "Enter a 10-digit mobile number.")
+    if customer is not None and not entered_name:
+        raise AuthFailure(422, "Enter the customer name.")
+    name = entered_name or "Walk-in customer"
     prepared_services = []
     service_amount = Decimal("0")
     free_value = Decimal("0")
@@ -824,16 +870,17 @@ def create_bill(db: Session, actor: User, payload: BillCreate) -> tuple[dict, bo
                 hsn=service_gst.hsn,
             )
         )
-    db.add(
-        CustomerPayment(
-            bill_id=bill.id,
-            customer_id=customer.id,
-            amount=total,
-            mode=payment_mode,
-            paid_on=today,
-            actor_user_id=actor.id,
+    if total > 0:
+        db.add(
+            CustomerPayment(
+                bill_id=bill.id,
+                customer_id=customer.id,
+                amount=total,
+                mode=payment_mode,
+                paid_on=today,
+                actor_user_id=actor.id,
+            )
         )
-    )
     _record(db, workshop_id, "billing.posted", bill.number, actor_id=actor.id, subject_id=None)
     try:
         db.commit()
@@ -942,4 +989,145 @@ def save_lost_sale(db: Session, actor: User, payload: LostSaleCreate) -> dict:
         "quantity": row.quantity,
         "enquiry_id": enquiry.id,
         "message": f"Saved: {reason} · {quantity} × {size}. Added to CRM → Enquiries for a call back.",
+    }
+
+
+def purchase_history(
+    db: Session,
+    actor: User,
+    *,
+    customer_id: int | None,
+    phone: str | None,
+    page: int,
+    page_size: int,
+) -> dict:
+    """Read every bill for one customer in the signed-in workshop. Does not write."""
+    if (customer_id is None) == (phone is None or not str(phone).strip()):
+        raise AuthFailure(422, "Look up purchase history by customer ID or mobile number.")
+    if page < 1:
+        raise AuthFailure(422, "Page must be 1 or higher.")
+    if page_size < 1 or page_size > 100:
+        raise AuthFailure(422, "Page size must be between 1 and 100.")
+    workshop_id = actor.dealer_setup_id
+    query = db.query(Customer).filter(Customer.dealer_setup_id == workshop_id)
+    if customer_id is not None:
+        customer = query.filter(Customer.id == customer_id).one_or_none()
+    else:
+        customer = query.filter(Customer.mobile == _phone(phone)).one_or_none()
+    if customer is None:
+        raise AuthFailure(404, "Customer not found.")
+    vehicles = (
+        db.query(Vehicle)
+        .filter(Vehicle.customer_id == customer.id)
+        .order_by(Vehicle.id)
+        .all()
+    )
+    bill_query = db.query(SalesBill).filter(
+        SalesBill.dealer_setup_id == workshop_id,
+        SalesBill.customer_id == customer.id,
+    )
+    total = bill_query.count()
+    bills = (
+        bill_query.order_by(SalesBill.bill_date.desc(), SalesBill.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
+    bill_ids = [bill.id for bill in bills]
+    lines_by: dict[int, list[SalesBillLine]] = {bill_id: [] for bill_id in bill_ids}
+    services_by: dict[int, list[SalesBillService]] = {bill_id: [] for bill_id in bill_ids}
+    payments_by: dict[int, CustomerPayment] = {}
+    if bill_ids:
+        for line in (
+            db.query(SalesBillLine)
+            .filter(SalesBillLine.bill_id.in_(bill_ids))
+            .order_by(SalesBillLine.id)
+            .all()
+        ):
+            lines_by[line.bill_id].append(line)
+        for service in (
+            db.query(SalesBillService)
+            .filter(SalesBillService.bill_id.in_(bill_ids))
+            .order_by(SalesBillService.id)
+            .all()
+        ):
+            services_by[service.bill_id].append(service)
+        for payment in db.query(CustomerPayment).filter(CustomerPayment.bill_id.in_(bill_ids)).all():
+            payments_by[payment.bill_id] = payment
+    return {
+        "customer": {
+            "id": customer.id,
+            "name": customer.name,
+            "mobile": customer.mobile,
+            "segment": customer.segment,
+            "gstin": customer.gstin,
+            "email": customer.email,
+            "vehicles": [
+                {
+                    "vehicle_no": row.vehicle_no,
+                    "model": row.model,
+                    "size": row.size,
+                    "odometer": row.odometer,
+                }
+                for row in vehicles
+            ],
+        },
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "bills": [
+            _history_bill(bill, lines_by[bill.id], services_by[bill.id], payments_by.get(bill.id))
+            for bill in bills
+        ],
+    }
+
+
+def _history_bill(
+    bill: SalesBill,
+    lines: list[SalesBillLine],
+    services: list[SalesBillService],
+    payment: CustomerPayment | None,
+) -> dict:
+    return {
+        "id": bill.id,
+        "number": bill.number,
+        "date": bill.bill_date.isoformat(),
+        "vehicle_no": bill.vehicle_no,
+        "model": bill.model,
+        "odometer": bill.odometer,
+        "taxable": float(bill.taxable_amount),
+        "gst": float(bill.gst_amount),
+        "total": float(bill.total_amount),
+        "payment_mode": bill.payment_mode,
+        "paid_amount": float(bill.paid_amount),
+        "paid_on": payment.paid_on.isoformat() if payment is not None else None,
+        "service_only": bill.service_only,
+        "lines": [
+            {
+                "id": line.id,
+                "brand_code": line.brand_code,
+                "brand_name": line.brand_name,
+                "pattern": line.pattern,
+                "size": line.size,
+                "quantity": line.quantity,
+                "price": float(line.price),
+                "amount": float(line.amount),
+                "gst_rate": float(line.gst_rate),
+                "hsn": line.hsn,
+            }
+            for line in lines
+        ],
+        "services": [
+            {
+                "name": service.name,
+                "quantity": service.quantity,
+                "rate": float(service.rate),
+                "amount": float(service.amount),
+                "free": service.free,
+                "free_reason": service.free_reason,
+                "gst_rate": float(service.gst_rate),
+                "hsn": service.hsn,
+            }
+            for service in services
+        ],
     }

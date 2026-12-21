@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useAuth } from "../../auth/AuthContext"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
 import { PAYMENT_METHODS } from "../../paymentMethods"
-import { fetchBill, fetchBilling, fetchBills, fetchCustomerRecord, lookupCustomer, lookupVehicle, saveBill, saveLostSale, searchCustomers } from "../../services/billing"
-import type { BillHistoryItem, BillingBoard, CustomerLookup, Invoice } from "../../types/billing"
+import { fetchBill, fetchBilling, fetchBills, fetchCustomerIntelligence, fetchCustomerRecord, fetchPurchaseHistory, lookupCustomer, lookupVehicle, saveBill, saveLostSale, searchCustomers } from "../../services/billing"
+import type { BillHistoryItem, BillingBoard, CustomerIntelligence, CustomerLookup, Invoice, PurchaseHistory } from "../../types/billing"
+import { PurchaseHistoryPanel } from "./PurchaseHistoryPanel"
+import { RecommendationsPanel } from "./RecommendationsPanel"
 import { errorMessage } from "../../utils/errors"
 import {
   BILL_SERVICES,
@@ -13,10 +15,12 @@ import {
   SEGMENTS,
   USES,
   WANTS,
+  followUpFreeServices,
   previewTotal,
   rupees,
   serviceLabel,
   shortDate,
+  workshopToday,
   type DraftLine,
   type DraftService,
 } from "./billingMath"
@@ -44,6 +48,14 @@ export function BillingPage() {
   useDocumentTitle("Billing")
   const { user } = useAuth()
   const [tab, setTab] = useState<"bill" | "hist">("bill")
+  const [billKind, setBillKind] = useState<"tyre" | "service">("tyre")
+  const [purchaseHistory, setPurchaseHistory] = useState<PurchaseHistory | null>(null)
+  const [historyStatus, setHistoryStatus] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [intelligence, setIntelligence] = useState<CustomerIntelligence | null>(null)
+  const [intelligenceStatus, setIntelligenceStatus] = useState<"idle" | "loading" | "ready" | "error">("idle")
+  const [intelligenceError, setIntelligenceError] = useState<string | null>(null)
+  const [intelligenceRetry, setIntelligenceRetry] = useState(0)
   const [board, setBoard] = useState<BillingBoard | null>(null)
   const [history, setHistory] = useState<BillHistoryItem[]>([])
   const [problem, setProblem] = useState<string | null>(null)
@@ -81,6 +93,9 @@ export function BillingPage() {
   const [fresh, setFresh] = useState(false)
   const [busy, setBusy] = useState(false)
   const [billKey, setBillKey] = useState(() => crypto.randomUUID())
+  const historyRequest = useRef(0)
+  const intelligenceRequest = useRef(0)
+  const intelligenceVehicle = useRef("")
 
   useEffect(() => {
     const controller = new AbortController()
@@ -99,8 +114,68 @@ export function BillingPage() {
     return () => controller.abort()
   }, [size])
 
+  function completeVehicle(value: string): string | null {
+    const trimmed = value.trim()
+    if (!trimmed || trimmed.replace(/\s/g, "").length < 6) return null
+    return trimmed
+  }
+
+  function loadIntelligence(customerId: number, nextSize: string, nextVehicle: string) {
+    const requestId = intelligenceRequest.current + 1
+    intelligenceRequest.current = requestId
+    intelligenceVehicle.current = nextVehicle
+    setIntelligence(null)
+    setIntelligenceStatus("loading")
+    setIntelligenceError(null)
+    const params: { size?: string; vehicle_no?: string } = {}
+    if (nextSize.trim()) params.size = nextSize.trim()
+    const registration = completeVehicle(nextVehicle)
+    if (registration) params.vehicle_no = registration
+    fetchCustomerIntelligence(customerId, params)
+      .then((next) => {
+        if (intelligenceRequest.current !== requestId) return
+        setIntelligence(next)
+        setIntelligenceStatus("ready")
+      })
+      .catch((error: unknown) => {
+        if (intelligenceRequest.current !== requestId) return
+        setIntelligence(null)
+        setIntelligenceStatus("error")
+        setIntelligenceError(errorMessage(error, "Customer intelligence could not be loaded."))
+      })
+  }
+
+  useEffect(() => {
+    if (!customer) {
+      intelligenceRequest.current += 1
+      intelligenceVehicle.current = ""
+      setIntelligence(null)
+      setIntelligenceStatus("idle")
+      setIntelligenceError(null)
+      return
+    }
+    loadIntelligence(customer.id, size, vehicle)
+  }, [customer?.id, size, intelligenceRetry])
+
+  useEffect(() => {
+    if (!customer) return
+    const handle = window.setTimeout(() => {
+      if (vehicle === intelligenceVehicle.current) return
+      if (!completeVehicle(vehicle)) return
+      loadIntelligence(customer.id, size, vehicle)
+    }, 600)
+    return () => window.clearTimeout(handle)
+  }, [customer?.id, size, vehicle])
+
   const interstate = Boolean(board?.home_state && /^\d\d/.test(gstin) && gstin.slice(0, 2) !== board.home_state)
   const discountPercent = Math.max(0, Math.min(Number(board?.discount_cap ?? 0), Number(discount) || 0))
+  const followUpFree = useMemo(
+    () =>
+      historyStatus === "ready" && purchaseHistory && board
+        ? followUpFreeServices(purchaseHistory.bills, board.free_rule, workshopToday())
+        : [],
+    [historyStatus, purchaseHistory, board],
+  )
   const totals = useMemo(
     () =>
       previewTotal({
@@ -108,10 +183,11 @@ export function BillingPage() {
         services,
         catalogue: board?.services ?? [],
         freeRule: board?.free_rule ?? { min_tyres: 4, services: [] },
+        followUpFree,
         discountPercent,
         interstate,
       }),
-    [lines, services, board, discountPercent, interstate],
+    [lines, services, board, followUpFree, discountPercent, interstate],
   )
 
   const sizeProducts = (board?.products ?? []).filter((product) => product.size === size)
@@ -125,6 +201,13 @@ export function BillingPage() {
     })
     .sort((a, b) => b.stock - a.stock || (a.selling ?? Number.POSITIVE_INFINITY) - (b.selling ?? Number.POSITIVE_INFINITY))
     .slice(0, 6)
+
+  function resetPurchaseHistory() {
+    historyRequest.current += 1
+    setPurchaseHistory(null)
+    setHistoryStatus("idle")
+    setHistoryError(null)
+  }
 
   function clearBill() {
     setPhone("")
@@ -142,6 +225,59 @@ export function BillingPage() {
     setLostOpen(false)
     setPay("UPI")
     setBillKey(crypto.randomUUID())
+    resetPurchaseHistory()
+  }
+
+  async function loadPurchaseHistory(customerId: number) {
+    const requestId = historyRequest.current + 1
+    historyRequest.current = requestId
+    setHistoryStatus("loading")
+    setHistoryError(null)
+    setPurchaseHistory(null)
+    try {
+      const first = await fetchPurchaseHistory({ customer_id: customerId, page: 1, page_size: 100 })
+      const bills = [...first.bills]
+      const seen = new Set(first.bills.map((bill) => bill.id))
+      let page = 1
+      while (bills.length < first.total) {
+        page += 1
+        const next = await fetchPurchaseHistory({ customer_id: customerId, page, page_size: 100 })
+        if (historyRequest.current !== requestId) return
+        if (!next.bills.length) break
+        for (const bill of next.bills) {
+          if (seen.has(bill.id)) continue
+          seen.add(bill.id)
+          bills.push(bill)
+        }
+      }
+      if (historyRequest.current !== requestId) return
+      setPurchaseHistory({ ...first, page: 1, page_size: bills.length || first.page_size, bills })
+      setHistoryStatus("ready")
+    } catch (error) {
+      if (historyRequest.current !== requestId) return
+      setPurchaseHistory(null)
+      setHistoryStatus("error")
+      setHistoryError(errorMessage(error, "Purchase history could not be loaded."))
+    }
+  }
+
+  function applyCustomer(found: CustomerLookup) {
+    setCustomer(found)
+    setPhone(found.mobile ?? "")
+    setName(found.name)
+    setSegment(found.segment)
+    setGstin(found.gstin)
+    setEmail(found.email)
+    const first = found.vehicles[0]
+    if (first) {
+      setVehicle(first.vehicle_no)
+      setModel(first.model)
+      if (first.size) setSize(first.size)
+      if (first.odometer) setOdometer(String(first.odometer))
+    }
+    if (found.wants) setWants(found.wants)
+    if (found.usage) setUsage(found.usage)
+    void loadPurchaseHistory(found.id)
   }
 
   async function onPhone(value: string) {
@@ -149,27 +285,16 @@ export function BillingPage() {
     const digits = value.replace(/\D/g, "")
     if (digits.length !== 10) {
       setCustomer(null)
+      resetPurchaseHistory()
       return
     }
     try {
       const found = await lookupCustomer(digits)
-      setCustomer(found)
-      setName(found.name)
-      setSegment(found.segment)
-      setGstin(found.gstin)
-      setEmail(found.email)
-      const first = found.vehicles[0]
-      if (first) {
-        setVehicle(first.vehicle_no)
-        setModel(first.model)
-        if (first.size) setSize(first.size)
-        if (first.odometer) setOdometer(String(first.odometer))
-      }
-      if (found.wants) setWants(found.wants)
-      if (found.usage) setUsage(found.usage)
+      applyCustomer(found)
       setToast(`Returning customer: ${found.name}`)
     } catch {
       setCustomer(null)
+      resetPurchaseHistory()
     }
   }
 
@@ -178,10 +303,7 @@ export function BillingPage() {
     if (value.replace(/\s/g, "").length < 6) return
     try {
       const found = await lookupVehicle(value)
-      setCustomer(found)
-      setPhone(found.mobile ?? "")
-      setName(found.name)
-      setSegment(found.segment)
+      applyCustomer(found)
       setVehicle(found.vehicle_no ?? value)
       setModel(found.model ?? "")
       if (found.size) setSize(found.size)
@@ -218,6 +340,14 @@ export function BillingPage() {
     try {
       if (lines.some((line) => line.product.selling == null || line.product.selling <= 0)) {
         setProblem("Set a selling price in Price lists before billing this tyre.")
+        return
+      }
+      if (customer && !name.trim()) {
+        setProblem("Enter the customer name.")
+        return
+      }
+      if (customer && historyStatus !== "ready") {
+        setProblem("Purchase history is still loading.")
         return
       }
       const saved = await saveBill({
@@ -307,6 +437,19 @@ export function BillingPage() {
       </div>
       {toast ? <p className="note">{toast}</p> : null}
       {problem ? <p className="note">{problem}</p> : null}
+      {tab === "bill" ? (
+        <div className="bill-head">
+          <div className="seg" role="group" aria-label="Bill type">
+            <button type="button" className={billKind === "tyre" ? "on" : ""} onClick={() => setBillKind("tyre")}>
+              Tyre bill
+            </button>
+            <button type="button" className={billKind === "service" ? "on" : ""} onClick={() => setBillKind("service")}>
+              Service bill
+            </button>
+          </div>
+          <span className="note">Tyre and service items can still share one bill. Totals stay on the existing billing rules.</span>
+        </div>
+      ) : null}
       {tab === "hist" ? (
         <section className="card">
           <h3>
@@ -366,11 +509,12 @@ export function BillingPage() {
             </div>
         </section>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
+        <div className="bill-grid">
+          <div>
           <section className="card">
-            <div className="step">
-              <b>1</b>Customer & vehicle
-            </div>
+            <h3>
+              <span className="step"><b>1</b></span> Customer & vehicle
+            </h3>
             <div className="form">
               <div className="f">
                 <label htmlFor="b-phone">Phone</label>
@@ -389,7 +533,12 @@ export function BillingPage() {
                       setCustomerMatches([])
                       return
                     }
-                    void searchCustomers(value.trim()).then((found) => setCustomerMatches(found.items)).catch(() => setCustomerMatches([]))
+                    void searchCustomers(value.trim())
+                      .then((found) => {
+                        const unique = found.items.filter((row, index, all) => all.findIndex((item) => item.id === row.id) === index)
+                        setCustomerMatches(unique)
+                      })
+                      .catch(() => setCustomerMatches([]))
                   }}
                 />
                 {customerMatches.length ? (
@@ -401,10 +550,7 @@ export function BillingPage() {
                         className="lnk"
                         onClick={() => {
                           void fetchCustomerRecord(row.id).then((found) => {
-                            setCustomer(found)
-                            setPhone(found.mobile ?? "")
-                            setName(found.name)
-                            setSegment(found.segment)
+                            applyCustomer(found)
                             setCustomerMatches([])
                             setCustomerQuery(found.name)
                           })
@@ -442,6 +588,34 @@ export function BillingPage() {
               </div>
             </div>
             {customer ? (
+              <div className="bcust">
+                <b>Returning customer</b>
+                <div className="meta">{customer.name}{customer.mobile ? ` · ${customer.mobile}` : " · Number unavailable"} · details filled from the saved customer record</div>
+              </div>
+            ) : null}
+            {customer && customer.vehicles.length > 1 ? (
+              <div className="crow">
+                <span className="cl">Vehicles</span>
+                <div className="chips">
+                  {customer.vehicles.map((item) => (
+                    <button
+                      key={item.vehicle_no}
+                      type="button"
+                      className={`chip${vehicle === item.vehicle_no ? " on" : ""}`}
+                      onClick={() => {
+                        setVehicle(item.vehicle_no)
+                        setModel(item.model)
+                        if (item.size) setSize(item.size)
+                        setOdometer(item.odometer ? String(item.odometer) : "")
+                      }}
+                    >
+                      {item.vehicle_no}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {customer ? (
               <div className="hist" style={{ marginTop: 10 }}>
                 <div className="lbl">Customer history{customer.needs_review ? " · needs review" : ""}</div>
                 {customer.last_bill ? (
@@ -461,11 +635,13 @@ export function BillingPage() {
                 ) : null}
               </div>
             ) : phone.replace(/\D/g, "").length >= 10 ? (
-              <p className="note" style={{ marginTop: 10 }}>
-                New customer. Details save with the bill.
-              </p>
+              <div className="bnew">New customer. Details save with the bill.</div>
             ) : null}
-
+          </section>
+          <section className="card">
+            <h3>
+              <span className="step"><b>2</b></span> {billKind === "service" ? "Services" : "Tyres and services"}
+            </h3>
             <div className="step">
               <b>2</b>Requirement
             </div>
@@ -527,6 +703,11 @@ export function BillingPage() {
             <div className="step">
               <b>3</b>Bill <span className="note">tyres and service on one bill</span>
             </div>
+            {billKind === "service" && lines.length === 0 ? (
+              <p className="note">Service bill. Add services below. Switch to Tyre bill to add tyres.</p>
+            ) : null}
+            {billKind === "tyre" || lines.length > 0 ? (
+            <>
             <div className="form">
               <div className="f">
                 <label htmlFor="pk-sku">Add tyre · {size}</label>
@@ -612,9 +793,11 @@ export function BillingPage() {
                   </tbody>
                 </table>
               </div>
-            ) : (
+            ) : billKind === "tyre" ? (
               <p className="note">No tyres on this bill. For a service-only visit, just pick the services below.</p>
-            )}
+            ) : null}
+            </>
+            ) : null}
             <div className="crow" style={{ marginTop: 12 }}>
               <span className="cl">Services</span>
               <div className="chips">
@@ -764,6 +947,18 @@ export function BillingPage() {
               </div>
             ) : null}
           </section>
+          </div>
+          <div>
+          <PurchaseHistoryPanel history={purchaseHistory} status={historyStatus} error={historyError} />
+          <RecommendationsPanel
+            history={purchaseHistory}
+            status={historyStatus}
+            intelligence={intelligence}
+            intelligenceStatus={intelligenceStatus}
+            intelligenceError={intelligenceError}
+            onRetryIntelligence={() => setIntelligenceRetry((value) => value + 1)}
+          />
+          {billKind === "tyre" ? (
           <section className="card">
             <h3>
               Suggested tyres <small>{size} · {usage} · {wants}</small>
@@ -863,6 +1058,8 @@ export function BillingPage() {
               </div>
             ) : null}
           </section>
+          ) : null}
+          </div>
         </div>
       )}
       {invoice ? (
