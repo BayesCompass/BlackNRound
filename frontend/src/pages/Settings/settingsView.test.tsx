@@ -16,7 +16,12 @@ import {
   resetStaffPassword,
   saveBusiness,
 } from "../../services/settings"
+import { fetchDemoMode } from "../../services/demo"
 import { SettingsPage } from "./SettingsPage"
+
+vi.mock("../../services/demo", () => ({
+  fetchDemoMode: vi.fn(),
+}))
 
 vi.mock("../../services/settings", () => ({
   fetchSession: vi.fn(),
@@ -46,6 +51,7 @@ vi.mock("../../services/settings", () => ({
 }))
 
 const session = vi.mocked(fetchSession)
+const demo = vi.mocked(fetchDemoMode)
 const suppliers = vi.mocked(fetchSuppliers)
 const business = vi.mocked(fetchBusiness)
 const rules = vi.mocked(fetchBillingRules)
@@ -93,6 +99,8 @@ function renderSettings() {
 describe("Settings tab", () => {
   beforeEach(() => {
     session.mockReset()
+    demo.mockReset()
+    demo.mockResolvedValue(false)
     suppliers.mockReset()
     business.mockReset()
     rules.mockReset()
@@ -126,6 +134,38 @@ describe("Settings tab", () => {
     )
     renderSettings()
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeTruthy()
+  })
+
+  it("does not show the sign-in form in local demo mode", async () => {
+    demo.mockResolvedValue(true)
+    session.mockResolvedValue(owner)
+    business.mockResolvedValue({
+      trade_name: "Keane Workshop",
+      legal_name: "Keane Workshop LLP",
+      gstin: "32ABCDE1234F1Z5",
+      phone: "9847012345",
+      email: "accounts@keane.example",
+      address: "12 Market Road, Kochi",
+      logo: null,
+      short_code: "KW",
+      home_state: "Kerala",
+      gst_filing: "Monthly",
+      ca_name: "",
+      ca_email: "",
+    })
+    locations.mockResolvedValue([])
+    suppliers.mockResolvedValue([])
+    staff.mockResolvedValue([])
+    discounts.mockResolvedValue({
+      owner_percent: "15.00",
+      manager_percent: "10.00",
+      counter_percent: "5.00",
+      accounts_percent: "0.00",
+    })
+    activity.mockResolvedValue([])
+    renderSettings()
+    expect(await screen.findByDisplayValue("Keane Workshop")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull()
   })
 
   it("shows only suppliers to a manager", async () => {

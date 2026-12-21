@@ -42,7 +42,7 @@ function initials(code: string, name: string): string {
 export function AppLayout() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { user, logout } = useAuth()
+  const { user, logout, demoMode } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -138,16 +138,18 @@ export function AppLayout() {
                   >
                     My Profile
                   </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      navigate("/change-password")
-                    }}
-                  >
-                    Change Password
-                  </button>
+                  {demoMode ? null : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        navigate("/change-password")
+                      }}
+                    >
+                      Change Password
+                    </button>
+                  )}
                   {canManageUsers ? (
                     <button
                       type="button"
@@ -160,16 +162,18 @@ export function AppLayout() {
                       User Management
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      void logout().then(() => navigate("/", { replace: true }))
-                    }}
-                  >
-                    Sign Out
-                  </button>
+                  {demoMode ? null : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        void logout().then(() => navigate("/", { replace: true }))
+                      }}
+                    >
+                      Sign Out
+                    </button>
+                  )}
                 </div>
               ) : null}
             </div>

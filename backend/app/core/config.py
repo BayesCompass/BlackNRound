@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     invoice_extractor: str = "auto"
     invoice_store_dir: str = ""
     invoice_max_bytes: int = 8 * 1024 * 1024
+    # development, test, or production. Local demo mode is refused in production.
+    app_env: str = "development"
+    # Explicit local demonstration switch. Off unless the environment sets it true.
+    local_demo_mode: bool = False
 
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT / ".env",
@@ -45,3 +49,18 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def demo_mode_enabled() -> bool:
+    """Local demo mode is on only when it is explicitly enabled outside production."""
+    if not settings.local_demo_mode:
+        return False
+    if settings.app_env.strip().lower() == "production" or settings.cookie_secure:
+        return False
+    return True
+
+
+def assert_demo_mode_allowed() -> None:
+    """Refuse to start when local demo mode is requested for a production deployment."""
+    if settings.local_demo_mode and (settings.app_env.strip().lower() == "production" or settings.cookie_secure):
+        raise RuntimeError("Local demo mode cannot be enabled in production.")

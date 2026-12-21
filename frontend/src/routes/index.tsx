@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router"
 import { AuthProvider } from "../auth/AuthContext"
+import { DemoAuthScreen } from "../auth/DemoAuthScreen"
 import { RequireAuth } from "../auth/RequireAuth"
 import { AppLayout } from "../layouts/AppLayout"
 import { ChangePasswordPage } from "../pages/Auth/ChangePasswordPage"
@@ -28,8 +29,22 @@ export function AppRoutes() {
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/change-password" element={<ChangePasswordPage />} />
+          <Route
+            path="/login"
+            element={
+              <DemoAuthScreen>
+                <LoginPage />
+              </DemoAuthScreen>
+            }
+          />
+          <Route
+            path="/change-password"
+            element={
+              <DemoAuthScreen>
+                <ChangePasswordPage />
+              </DemoAuthScreen>
+            }
+          />
           <Route element={<AppLayout />}>
             <Route index element={<OverviewPage />} />
             <Route element={<RequireAuth />}>

@@ -4,10 +4,10 @@ import { canOpenPath, firstAllowedPath } from "./moduleAccess"
 import { ForbiddenPage } from "../pages/ForbiddenPage"
 
 export function RequireAuth() {
-  const { state, user } = useAuth()
+  const { state, user, demoMode } = useAuth()
   const location = useLocation()
 
-  if (state.status !== "ready" || !user) {
+  if (demoMode || state.status !== "ready" || !user) {
     return <Outlet />
   }
   if (user.must_change_password && location.pathname !== "/change-password") {

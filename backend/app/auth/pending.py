@@ -9,6 +9,7 @@ from app.auth.permissions import SETUP_READ_ROLES, SETUP_WRITE_ROLES, roles_with
 PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", "/api/v1/health"),
+        ("GET", "/api/v1/demo-mode"),
         ("GET", "/api/v1/auth/bootstrap-status"),
         ("POST", "/api/v1/auth/bootstrap"),
         ("POST", "/api/v1/auth/login"),

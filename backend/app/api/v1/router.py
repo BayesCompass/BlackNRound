@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     buy_ahead,
     complaints,
     dashboard,
+    demo,
     enquiries,
     health,
     inward,
@@ -21,6 +22,7 @@ from app.api.v1.endpoints import (
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
+api_router.include_router(demo.router, tags=["demo"])
 api_router.include_router(auth.router, tags=["auth"])
 api_router.include_router(access_admin.router, tags=["access"])
 api_router.include_router(settings.router, tags=["settings"])

@@ -71,6 +71,9 @@ if _connected in _FORBIDDEN_DBS or _connected != _PYTEST_DB:
 
 os.environ["DATABASE_URL"] = _configured_url
 os.environ["TEST_DATABASE_URL"] = _configured_url
+# The suite checks signed-in role rules. Local demo mode is enabled only inside its own tests.
+os.environ["LOCAL_DEMO_MODE"] = "false"
+os.environ["APP_ENV"] = "test"
 
 _migration_env = os.environ.copy()
 _migration_env["DATABASE_URL"] = _configured_url

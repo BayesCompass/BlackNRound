@@ -46,6 +46,8 @@ Sample customers, stock, sales, purchases, and financial history are not in the 
 
 The API listens on port 8091. The web app listens on port 4178. Open the overview page and confirm that the API and the database are connected. Interactive API documentation is at `/docs` on the API port.
 
+For a local demonstration without sign-in, set `LOCAL_DEMO_MODE=true` and keep `APP_ENV=development` and `COOKIE_SECURE=false`. The API refuses to start if local demo mode is requested for production.
+
 ## Tests
 
 ```bash

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import axios from "axios"
 import { api } from "../services/api"
 import { changePassword as changePasswordRequest, fetchSession, signIn, signOut } from "../services/auth"
+import { fetchDemoMode } from "../services/demo"
 import type { SessionUser } from "../types/auth"
 import { errorMessage } from "../utils/errors"
 
@@ -19,6 +20,8 @@ type AuthContextValue = {
   logout: () => Promise<void>
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>
   clearSession: () => void
+  demoMode: boolean
+  demoReady: boolean
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -36,6 +39,8 @@ function isUnauthorized(error: unknown): boolean {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" })
+  const [demoMode, setDemoMode] = useState(false)
+  const [demoReady, setDemoReady] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -55,6 +60,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchDemoMode()
+      .then((enabled) => {
+        if (!cancelled) {
+          setDemoMode(enabled)
+          setDemoReady(true)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDemoMode(false)
+          setDemoReady(true)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const id = api.interceptors.response.use(
@@ -107,8 +132,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       changePassword,
       clearSession,
+      demoMode,
+      demoReady,
     }),
-    [state, refresh, login, logout, changePassword, clearSession],
+    [state, refresh, login, logout, changePassword, clearSession, demoMode, demoReady],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

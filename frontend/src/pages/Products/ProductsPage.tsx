@@ -1,6 +1,7 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
+import { fetchDemoMode } from "../../services/demo"
 import {
   addProductDiscount,
   confirmProductImport,
@@ -30,6 +31,7 @@ const TABS: { id: Subtab; label: string }[] = [
 
 export function ProductsPage() {
   useDocumentTitle("Products, Price & Schemes")
+  const [demoMode, setDemoMode] = useState(false)
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [denied, setDenied] = useState(false)
@@ -50,6 +52,24 @@ export function ProductsPage() {
       setToast(next.message)
     }
   }
+
+  useEffect(() => {
+    let cancelled = false
+    fetchDemoMode()
+      .then((enabled) => {
+        if (!cancelled) {
+          setDemoMode(enabled)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDemoMode(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -95,7 +115,7 @@ export function ProductsPage() {
       {problem && !catalogue ? (
         <div className="card">
           <p>{denied ? "Products, Price & Schemes is not on this role." : problem}</p>
-          {denied ? null : (
+          {denied || demoMode ? null : (
             <p className="note">
               <Link to="/settings">Sign in from Settings</Link> if this workshop is locked.
             </p>

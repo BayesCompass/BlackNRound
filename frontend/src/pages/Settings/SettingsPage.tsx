@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 import { useDocumentTitle } from "../../hooks/useDocumentTitle"
+import { fetchDemoMode } from "../../services/demo"
 import {
   changePassword,
   createLocation,
@@ -128,13 +129,14 @@ export function SettingsPage() {
   }, [])
 
   const refresh = useCallback(async () => {
+    const demo = await fetchDemoMode().catch(() => false)
     const person = await fetchSession()
     setMe(person)
-    if (person.must_change_password) {
+    if (!demo && person.must_change_password) {
       setPhase({ kind: "password" })
       return
     }
-    if (!person.modules.includes("settings")) {
+    if (!demo && !person.modules.includes("settings")) {
       setPhase({ kind: "denied" })
       return
     }
@@ -143,17 +145,17 @@ export function SettingsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchSession()
-      .then((person) => {
+    Promise.all([fetchDemoMode().catch(() => false), fetchSession()])
+      .then(([demo, person]) => {
         if (controller.signal.aborted) {
           return
         }
         setMe(person)
-        if (person.must_change_password) {
+        if (!demo && person.must_change_password) {
           setPhase({ kind: "password" })
           return
         }
-        if (!person.modules.includes("settings")) {
+        if (!demo && !person.modules.includes("settings")) {
           setPhase({ kind: "denied" })
           return
         }
@@ -175,7 +177,17 @@ export function SettingsPage() {
         }
         const message = errorMessage(error, "Settings could not be loaded.")
         if (message === "Sign in required.") {
-          setPhase({ kind: "signed-out" })
+          void fetchDemoMode()
+            .then((demo) => {
+              if (!controller.signal.aborted) {
+                setPhase(demo ? { kind: "error", message: "Settings could not be loaded." } : { kind: "signed-out" })
+              }
+            })
+            .catch(() => {
+              if (!controller.signal.aborted) {
+                setPhase({ kind: "signed-out" })
+              }
+            })
           return
         }
         setPhase({ kind: "error", message })

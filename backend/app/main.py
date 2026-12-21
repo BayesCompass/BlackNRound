@@ -12,12 +12,13 @@ from app.api.middleware import FetchSiteMiddleware
 from app.api.v1.router import api_router
 from app.auth.errors import AuthFailure
 from app.auth.sessions import clear_session_cookie
-from app.core.config import settings
+from app.core.config import assert_demo_mode_allowed, settings
 
 logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
+    assert_demo_mode_allowed()
     app = FastAPI(title="Black'N'Round", version="0.1.0")
     # Added last so CORS remains the outermost middleware.
     app.add_middleware(FetchSiteMiddleware)

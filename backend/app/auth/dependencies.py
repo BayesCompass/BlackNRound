@@ -6,6 +6,7 @@ from app.auth.permissions import SETUP_WRITE_ROLES, access_payload, roles_with_a
 from app.auth.sessions import SESSION_COOKIE
 from app.db.session import get_db
 from app.models.access import User, UserSession
+from app.core.config import demo_mode_enabled
 from app.services.auth import ensure_module_access, ensure_role_access, load_session, open_access_user
 
 
@@ -14,6 +15,8 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> tuple[User, UserSession | None]:
     """Use the session user when the cookie is valid. Otherwise open the workshop as the owner."""
+    if demo_mode_enabled():
+        return open_access_user(db), None
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         try:
