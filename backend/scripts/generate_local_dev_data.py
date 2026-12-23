@@ -665,7 +665,7 @@ def _setup_workshop(db, products: list[dict]) -> None:
         owner,
         SupplierWrite(
             name="Demo Tyre Distributors",
-            gstin="32DEMOS1234D1Z5",
+            gstin="",
             contact="Demo Desk",
             phone="6900000002",
             email="demo.supplier@example.test",
